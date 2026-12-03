@@ -32,6 +32,19 @@ fun caller(flag: Boolean): Int {
         self.assertEqual([('', 2, 2, 1), ('local', 2, 2, 1), ('caller', 1, 5, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
+    def test_returned_value_stops_before_property_with_use_site_annotation(self):
+        source = '''\
+@Target(AnnotationTarget.PROPERTY_GETTER) annotation class Marker
+fun factory() = fun() = 1
+@get:Marker
+val tag = 2
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2), ('factory', 2, 2)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
     def test_returned_value_keeps_do_while_condition(self):
         source = '''\
 fun factory(flag: Boolean): () -> Unit = fun() = if (flag) do {
@@ -43,6 +56,18 @@ while (false) else Unit
         result = get_kotlin_function_list(source)
 
         self.assertEqual([('', 4, 3), ('factory', 4, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_value_keeps_while_in_loop_body(self):
+        source = '''\
+fun makeCallback(flag: Boolean): () -> Unit = fun() = if (flag) while (false)
+    while (false) println("body")
+else Unit
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 3, 4), ('makeCallback', 3, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
 
     def test_returned_value_keeps_annotated_calls_inside_loops(self):
