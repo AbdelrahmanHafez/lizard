@@ -195,3 +195,26 @@ fun caller(flag: Boolean): Int {
 
         self.assertEqual([('', 2, 2, 3), ('local', 2, 2, 1), ('caller', 1, 8, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_value_keeps_labeled_while_as_do_body(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark
+fun set(value: Int) {{ println(value) }}
+var callback: () -> Unit
+    get() = fun() = if (true) do
+        {label}@ while (false)
+            {annotation}set(1)
+    while (false) else Unit
+    set(value) {{ value() }}
+        '''
+
+        calls = [('loop', ''), ('loop', '@Mark '), ('`loop with spaces`', '@Mark ')]
+        for label, annotation in calls:
+            with self.subTest(label=label, annotation=annotation):
+                result = get_kotlin_function_list(source.format(label=label, annotation=annotation))
+
+                self.assertEqual([('', 6, 9, 4), ('get', 6, 9, 1), ('set', 10, 10, 1)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                                  for f in result if f.start_line >= 6])
