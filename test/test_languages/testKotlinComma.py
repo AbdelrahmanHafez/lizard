@@ -105,3 +105,26 @@ class Entry(val key: String, val set: Boolean) {
 }
         ''')
         self.assertEqual(["flip", "label"], [f.name for f in result])
+
+    def test_annotated_type_argument_keeps_callback_open(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE) annotation class Mark
+@Target(AnnotationTarget.TYPE) annotation class Generic<T>
+fun <K, V> entry(key: K, value: V) = Pair(key, value)
+
+fun annotatedCallback(flag: Boolean) = Pair(
+    fun() = entry<TYPE_ANNOTATION String,
+        Int>("x", if (flag) 3 else 4),
+    if (flag) 1 else 2,
+)
+        '''
+        annotations = ('@[Mark]', '@Generic<List<String>>()', '@Generic<String?>()')
+
+        for annotation in annotations:
+            with self.subTest(annotation=annotation):
+                result = get_kotlin_function_list(source.replace('TYPE_ANNOTATION', annotation))
+
+                self.assertEqual(
+                    [('entry', 3, 3, 1), ('', 6, 7, 2), ('annotatedCallback', 5, 9, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+                )
