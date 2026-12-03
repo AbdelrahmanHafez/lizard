@@ -179,21 +179,37 @@ fun successor() = 7
                 self.assertEqual([('', 1, 1, complexity), ('factory', 1, 1, 1), ('successor', 2, 2, 1)],
                                  [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
-    def test_returned_value_stops_before_caller_while_after_do(self):
+    def test_returned_value_stops_before_caller_while_after_completed_operand(self):
         source = '''\
-fun caller(flag: Boolean): Int {
-    fun local() = fun() = if (flag) do {} while (false) else Unit
-    while (flag) {
+@Target(AnnotationTarget.EXPRESSION) @Retention(AnnotationRetention.SOURCE) annotation class Mark
+fun caller(flag: Boolean): Int {{
+    fun local() = fun() = {operand}
+    while (flag) {{
         local()()
         return 8
-    }
+    }}
     return 9
-}
+}}
+        '''
+
+        operands = [('if (flag) do {} while (false) else Unit', 3), ('run @Mark { 10 }', 1)]
+        for operand, complexity in operands:
+            with self.subTest(operand=operand):
+                result = get_kotlin_function_list(source.format(operand=operand))
+
+                self.assertEqual([('', 3, 3, complexity), ('local', 3, 3, 1), ('caller', 2, 9, 2)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_value_keeps_unbraced_if_as_do_body(self):
+        source = '''\
+fun factory(flag: Boolean): () -> Unit = fun() = if (flag) do
+    if (flag) while (false) println("body") else Unit
+while (false) else Unit
         '''
 
         result = get_kotlin_function_list(source)
 
-        self.assertEqual([('', 2, 2, 3), ('local', 2, 2, 1), ('caller', 1, 8, 2)],
+        self.assertEqual([('', 1, 3, 5), ('factory', 1, 3, 1)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
     def test_returned_value_keeps_labeled_while_as_do_body(self):
