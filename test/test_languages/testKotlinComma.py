@@ -113,16 +113,21 @@ class Entry(val key: String, val set: Boolean) {
 fun <K, V> entry(key: K, value: V) = Pair(key, value)
 
 fun annotatedCallback(flag: Boolean) = Pair(
-    fun() = entry<TYPE_ANNOTATION String,
+    fun() = entry<ANNOTATED_TYPE,
         Int>("x", if (flag) 3 else 4),
     if (flag) 1 else 2,
 )
         '''
-        annotations = ('@[Mark]', '@Generic<List<String>>()', '@Generic<String?>()')
+        types = (
+            '@[Mark] String',
+            '@Generic<List<String>>() String',
+            '@Generic<String?>() String',
+            '@Generic<String?>() (String)??',
+        )
 
-        for annotation in annotations:
-            with self.subTest(annotation=annotation):
-                result = get_kotlin_function_list(source.replace('TYPE_ANNOTATION', annotation))
+        for annotated_type in types:
+            with self.subTest(annotated_type=annotated_type):
+                result = get_kotlin_function_list(source.replace('ANNOTATED_TYPE', annotated_type))
 
                 self.assertEqual(
                     [('entry', 3, 3, 1), ('', 6, 7, 2), ('annotatedCallback', 5, 9, 2)],
@@ -142,11 +147,32 @@ fun nullableCast(n: Int, flag: Boolean) = Pair(
 )
         '''
 
-        for cast_type in ('(Box)?', '(Box)??', '((Box)?)?'):
+        for cast_type in ('(Box)?', '(Box)??', '((Box)?)?', 'Box?'):
             with self.subTest(cast_type=cast_type):
                 result = get_kotlin_function_list(source.replace('CAST_TYPE', cast_type))
 
                 self.assertEqual(
                     [('', 7, 7, 1), ('nullableCast', 6, 9, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
+                )
+
+    def test_comparison_after_generic_cast_ends_before_comma(self):
+        source = '''\
+class Box<T>(val value: Int)
+operator fun Box<Int>?.compareTo(other: Box<Int>) = (this?.value ?: 0).compareTo(other.value)
+private val boundary = Box<Int>(8)
+
+fun genericCast(n: Int, flag: Boolean) = Pair(
+    fun(value: Any?) = value as CAST_TYPE < boundary,
+    n > (if (flag) 1 else 2),
+)
+        '''
+
+        for cast_type in ('Box<Int>', 'Box<Int>?'):
+            with self.subTest(cast_type=cast_type):
+                result = get_kotlin_function_list(source.replace('CAST_TYPE', cast_type))
+
+                self.assertEqual(
+                    [('', 6, 6, 1), ('genericCast', 5, 8, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
                 )
