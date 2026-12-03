@@ -83,13 +83,16 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if token == '(':
             self.next(self._local_class_parameters, token)
         elif token == '{':
-            # A local class can declare accessors while its enclosing function is active.
             self.next(self._state_global)
-            self.sub_state(KotlinStates(
-                self.context, accessor_declaration_scope=self.context.current_function,
-            ))
+            self._start_local_class_body()
         elif token in self._EXPRESSION_BODY_ENDERS or token in ('}', ';'):
             self.next(self._state_global, token)
+
+    def _start_local_class_body(self):
+        # A local class can declare accessors while its enclosing function is active.
+        self.sub_state(KotlinStates(
+            self.context, accessor_declaration_scope=self.context.current_function,
+        ))
 
     @CodeStateMachine.read_inside_brackets_then("()", "_local_class_header")
     def _local_class_parameters(self, token):
@@ -159,6 +162,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_body_operand = None
             self._expr_angles = None if self.context.current_function.name else []
             self._expr_type_end = -1
+            self._expr_object_headers = []
             self.context.kotlin_expression_bodies.append(self)
             self._state = self._expression_body
         elif token == '{':
@@ -223,6 +227,14 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._track_expression_tail(token)
         if token == 'when':
             self._start_when(self._expression_body)
+            return
+        if token == 'object' and self.last_token != '::':
+            self._expr_object_headers.append(self._expr_nesting)
+            return
+        if (token == '{' and self._expr_object_headers
+                and self._expr_object_headers[-1] == self._expr_nesting):
+            self._expr_object_headers.pop()
+            self._start_local_class_body()
             return
         if token in '{([':
             self._expr_nesting += 1
@@ -322,20 +334,21 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
                 or token in ('if', 'while') and self._starts_statement_after_expression(tokens, index)
-                or token in self._DECLARATION_STARTS and self._starts_declaration_after_anonymous(tokens, index)):
+                or token in self._DECLARATION_STARTS and self._starts_following_declaration(tokens, index)):
             self._finish_expression_body()
         elif self._expr_angles is not None:
             if (token in (')', ']')
-                    or token == ',' and not self._callback_type_comma(tokens, index)):
+                    or token == ',' and not self._expr_object_headers and not self._callback_type_comma(tokens, index)):
                 self._finish_expression_body()
             elif token == '<':
                 self._expr_angles.append(index)
             elif token == '>' and self._expr_angles:
                 self._expr_angles.pop()
 
-    def _starts_declaration_after_anonymous(self, tokens, index):
+    def _starts_following_declaration(self, tokens, index):
         parent = self._direct_expression_parent()
-        if (not (parent or self._has_direct_anonymous) or self._expression_needs_operand()
+        local_class_member = self._accessor_declaration_scope is not self.context.global_pseudo_function
+        if (not (parent or self._has_direct_anonymous or local_class_member) or self._expression_needs_operand()
                 or not _starts_line(tokens, index)):
             return False
         following = index
