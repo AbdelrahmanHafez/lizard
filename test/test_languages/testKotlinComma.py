@@ -128,3 +128,25 @@ fun annotatedCallback(flag: Boolean) = Pair(
                     [('entry', 3, 3, 1), ('', 6, 7, 2), ('annotatedCallback', 5, 9, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
                 )
+
+    def test_comparison_after_nullable_cast_ends_before_comma(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE) annotation class Generic<T>
+class Box(val value: Int)
+operator fun Box?.compareTo(other: Box) = (this?.value ?: 0).compareTo(other.value)
+private val boundary = Box(8)
+
+fun nullableCast(n: Int, flag: Boolean) = Pair(
+    fun(value: Any?) = value as @Generic<String?>() CAST_TYPE < boundary,
+    n > (if (flag) 1 else 2),
+)
+        '''
+
+        for cast_type in ('(Box)?', '(Box)??', '((Box)?)?'):
+            with self.subTest(cast_type=cast_type):
+                result = get_kotlin_function_list(source.replace('CAST_TYPE', cast_type))
+
+                self.assertEqual(
+                    [('', 7, 7, 1), ('nullableCast', 6, 9, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
+                )
