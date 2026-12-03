@@ -448,7 +448,8 @@ def _find_type_argument_end(tokens, comma, angles):
 
 def _has_type_argument_suffix(tokens, closing, opening):
     name = _previous_code(tokens, opening, line_breaks=True)
-    if name >= 0 and tokens[name] == ')' and _ends_parenthesized_type(tokens, name):
+    # After `value as @Mark() (T)`, '<' compares values.
+    if name >= 0 and tokens[name] == ')' and _follows_type_operator(tokens, _before_parentheses(tokens, name)):
         return False
     suffix = _next_significant(tokens, closing + 1)
     if suffix is not None and (
@@ -456,15 +457,33 @@ def _has_type_argument_suffix(tokens, closing, opening):
             or _is_type_name(tokens[suffix]) and tokens[suffix + 1:suffix + 2] == ['@']):
         return True
     # A cast or type check can end with the type, `value as Map<K, V>`.
-    before = _previous_code(tokens, name, line_breaks=True)
+    return _follows_type_operator(tokens, _before_qualified_name(tokens, name))
+
+
+def _follows_type_operator(tokens, index):
+    while index >= 0:
+        if tokens[index] in _TYPE_OPERATORS:
+            return True
+        # A type annotation can have a qualified name and arguments.
+        name = _before_parentheses(tokens, index) if tokens[index] == ')' else index
+        if name < 0 or not is_identifier(tokens[name]):
+            return False
+        annotation = _before_qualified_name(tokens, name)
+        if annotation < 0 or tokens[annotation] != '@':
+            return False
+        index = _previous_code(tokens, annotation, line_breaks=True)
+    return False
+
+
+def _before_qualified_name(tokens, index):
+    before = _previous_code(tokens, index, line_breaks=True)
     while before > 0 and tokens[before] == '.':
-        name = _previous_code(tokens, before, line_breaks=True)
-        before = _previous_code(tokens, name, line_breaks=True)
-    return before >= 0 and tokens[before] in _TYPE_OPERATORS
+        index = _previous_code(tokens, before, line_breaks=True)
+        before = _previous_code(tokens, index, line_breaks=True)
+    return before
 
 
-def _ends_parenthesized_type(tokens, closing):
-    # A '<' after `value as (T)` compares values. The type is already complete.
+def _before_parentheses(tokens, closing):
     depth = 1
     for index in range(closing - 1, -1, -1):
         if tokens[index] == ')':
@@ -472,9 +491,8 @@ def _ends_parenthesized_type(tokens, closing):
         elif tokens[index] == '(':
             depth -= 1
             if not depth:
-                before = _previous_code(tokens, index, line_breaks=True)
-                return before >= 0 and tokens[before] in _TYPE_OPERATORS
-    return False
+                return _previous_code(tokens, index, line_breaks=True)
+    return -1
 
 
 def _after_type_annotation(tokens, index):
