@@ -791,7 +791,7 @@ def _before_completed_cast_type(tokens, end):
 def _follows_cast_target(tokens, index):
     # Expressions in type annotations can interrupt the type tail tracker.
     end = _previous_code(tokens, index, line_breaks=True)
-    before = _before_cast_type_atom(tokens, end)
+    before = _before_type_annotations(tokens, _before_cast_type_atom(tokens, end))
     while before >= 0 and tokens[before] == '->':
         parameters = _previous_code(tokens, before, line_breaks=True)
         if parameters < 0 or tokens[parameters] != ')':
@@ -802,7 +802,8 @@ def _follows_cast_target(tokens, index):
             before = _before_cast_type_atom(tokens, receiver)
         if before >= 0 and tokens[before] == 'suspend':
             before = _previous_code(tokens, before, line_breaks=True)
-    return _follows_type_operator(tokens, before)
+        before = _before_type_annotations(tokens, before)
+    return before >= 0 and tokens[before] in _TYPE_OPERATORS
 
 
 def _before_cast_type_atom(tokens, end):
@@ -814,21 +815,30 @@ def _before_cast_type_atom(tokens, end):
         return _before_group(tokens, end, '(', ')')
     if tokens[end] == '>':
         opening = _matching_delimiter(tokens, end, '>', '<', -1)
-        if opening is None or _find_type_argument_end(tokens, opening, [opening], required_close=end) != end:
+        if opening is None:
             return -1
-    name = _before_type_arguments(tokens, end)
+        name = _previous_code(tokens, opening, line_breaks=True)
+        # A nullable type is complete before a following comparison.
+        if (name < 0 or tokens[name].endswith('?')
+                or _find_type_argument_end(tokens, opening, [opening], required_close=end) != end):
+            return -1
+    else:
+        name = _before_type_arguments(tokens, end)
     return _before_qualified_name(tokens, name) if name >= 0 and _is_type_name(tokens[name]) else -1
 
 
 def _follows_type_operator(tokens, index):
-    while index >= 0:
-        if tokens[index] in _TYPE_OPERATORS:
-            return True
+    before = _before_type_annotations(tokens, index)
+    return before >= 0 and tokens[before] in _TYPE_OPERATORS
+
+
+def _before_type_annotations(tokens, index):
+    while index >= 0 and tokens[index] not in _TYPE_OPERATORS:
         annotation = _type_annotation_prefix(tokens, index)
         if annotation < 0 or tokens[annotation] != '@':
-            return False
+            break
         index = _previous_code(tokens, annotation, line_breaks=True)
-    return False
+    return index
 
 
 def _type_annotation_prefix(tokens, index):
