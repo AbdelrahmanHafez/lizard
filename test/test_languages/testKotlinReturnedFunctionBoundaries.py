@@ -31,3 +31,16 @@ fun caller(flag: Boolean): Int {
 
         self.assertEqual([('', 2, 2, 1), ('local', 2, 2, 1), ('caller', 1, 5, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_value_keeps_do_while_condition(self):
+        source = '''\
+fun factory(flag: Boolean): () -> Unit = fun() = if (flag) do {
+    println("ready")
+}
+while (false) else Unit
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 4, 3), ('factory', 4, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])

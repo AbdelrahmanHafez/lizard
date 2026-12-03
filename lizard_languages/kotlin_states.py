@@ -154,6 +154,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_bang_after_operand = False
             self._expr_postfix_assertion = False
             self._expr_annotated = False
+            self._expr_saw_do = False
             self._expr_angles = None if self.context.current_function.name else []
             self._expr_type_end = -1
             self.context.kotlin_expression_bodies.append(self)
@@ -255,6 +256,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._expr_needs_branch = False
         self._expr_if_condition = token == '(' and previous == 'if'
         self._expr_annotated = self._expr_annotated or token == '@'
+        self._expr_saw_do = self._expr_saw_do or token == 'do'
 
     def _track_expression_type(self, token, previous):
         # A cast or type check can end with `>` without waiting for an operand.
@@ -304,7 +306,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self._finish_expression_body()
             return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
-                or token == 'if' and self._ends_local_expression_before_branch() and _starts_line(tokens, index)
+                or token in ('if', 'while') and self._starts_statement_after_expression(tokens, index)
                 or token in self._DECLARATION_STARTS and self._starts_declaration_after_anonymous(tokens, index)):
             self._finish_expression_body()
         elif self._expr_angles is not None:
@@ -323,7 +325,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return False
         following = index
         while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
-            following = _next_significant(tokens, following + 1)
+            if tokens[following] == '@':
+                following = _after_type_annotation(tokens, following)
+            else:
+                following = _next_significant(tokens, following + 1)
         if following is None:
             return False
         token = tokens[following]
@@ -345,6 +350,13 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return False
         self._expr_type_end = _find_type_argument_end(tokens, index, self._expr_angles)
         return index < self._expr_type_end
+
+    def _starts_statement_after_expression(self, tokens, index):
+        if tokens[index] == 'while':
+            # A while on its own line can still belong to a do loop in this expression.
+            if self._expr_saw_do or not (self._has_direct_anonymous or self._direct_expression_parent()):
+                return False
+        return self._ends_local_expression_before_branch() and _starts_line(tokens, index)
 
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
