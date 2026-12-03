@@ -150,6 +150,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._has_direct_anonymous = False
             self._expr_finished_anonymous = False
             self._expr_if_condition = False
+            self._expr_open_ifs = 0
+            self._expr_branch_function = False
             self._expr_needs_branch = False
             self._expr_infix = False
             self._expr_type_depth = None
@@ -221,6 +223,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _expression_body(self, token):
         if self._starts_nested_function(token):
+            self._expr_branch_function = False
             self._has_direct_anonymous = self._has_direct_anonymous or not self._expr_nesting
             self.sub_state(KotlinStates(self.context, expression_parent=self), token=token)
             return
@@ -258,7 +261,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return self._expr_object_headers and self._expr_object_headers[-1] == self._expr_nesting
 
     def _starts_nested_function(self, token):
-        return token == 'fun' and (self.last_token == '='
+        return token == 'fun' and (self.last_token == '=' or self._expr_branch_function
                                    or self._expr_nesting and self.last_token in ('(', '[', ','))
 
     def _track_expression_tail(self, token):
@@ -276,6 +279,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._track_expression_type(token, previous)
         self._expr_needs_branch = False
         self._expr_if_condition = token == '(' and previous == 'if'
+        if token == 'if':
+            self._expr_open_ifs += 1
+        elif token == 'else' and self._expr_open_ifs:
+            self._expr_open_ifs -= 1
         self._expr_annotated = self._expr_annotated or token == '@'
         if token == 'do':
             self._expr_do_depth += 1
@@ -326,10 +333,18 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if self._state != self._expression_body:
             return
         token = tokens[index]
+        if token == 'fun':
+            control = _control_before_body(tokens, index)
+            if control >= 0 and tokens[control] in ('if', 'else') and not self._expr_finished_anonymous:
+                self._expr_branch_function = True
+                return
         if token == '{' and self._at_object_body_depth() and self._starts_control_body(tokens, index):
             # A delegated control expression can open a block before the object body.
             self._expr_body_operand = token
         if self._expr_nesting:
+            return
+        if token == 'else' and self._expression_parent is not None and not self._expr_open_ifs:
+            self._finish_expression_body()
             return
         if token == ';':
             if not _continues_if_after_semicolon(tokens, index):
