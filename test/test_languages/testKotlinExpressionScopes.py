@@ -135,3 +135,33 @@ fun register(value: Any) {
 
         self.assertEqual([('snapshot', 2, 2, 1), ('register', 1, 4, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_expression_ends_before_next_annotated_function(self):
+        source = '''\
+fun sum(values: List<Int>) = values.fold(0)
+    @Suppress("UNUSED_PARAMETER") { total, value -> total + value }
+
+@Deprecated("Use sum")
+fun prior(values: List<Int>) = values.sum()
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('sum', 1, 2), ('prior', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_expression_members_end_before_modifiers_and_companion_object(self):
+        source = '''\
+open class Counter(private val value: Int?) {
+    open val count: Int get() = value!!
+    open fun twice() = count * 2
+    companion object {
+        fun empty() = Counter(0)
+    }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('get', 2, 2), ('twice', 3, 3), ('empty', 5, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
