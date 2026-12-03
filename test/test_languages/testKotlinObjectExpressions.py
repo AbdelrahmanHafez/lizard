@@ -14,7 +14,7 @@ fun makeHandler(): Handler = object : Base(1), Handler
 {
     override fun accepts(input: Int) = if (input > offset) true else false
 }
-fun after() = false
+private fun after() = false
         '''
 
         result = get_kotlin_function_list(source)
