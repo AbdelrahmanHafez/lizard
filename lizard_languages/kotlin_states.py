@@ -792,6 +792,9 @@ def _follows_cast_target(tokens, index):
     # Expressions in type annotations can interrupt the type tail tracker.
     end = _previous_code(tokens, index, line_breaks=True)
     before = _before_type_annotations(tokens, _before_cast_type_atom(tokens, end))
+    if end >= 0 and tokens[end] == 'Any' and before >= 0 and tokens[before] == '&':
+        parameter = _previous_code(tokens, before, line_breaks=True)
+        before = _before_type_annotations(tokens, _before_cast_type_atom(tokens, parameter))
     while before >= 0 and tokens[before] == '->':
         parameters = _previous_code(tokens, before, line_breaks=True)
         if parameters < 0 or tokens[parameters] != ')':
@@ -800,9 +803,9 @@ def _follows_cast_target(tokens, index):
         if before >= 0 and tokens[before] == '.':
             receiver = _previous_code(tokens, before, line_breaks=True)
             before = _before_cast_type_atom(tokens, receiver)
-        if before >= 0 and tokens[before] == 'suspend':
-            before = _previous_code(tokens, before, line_breaks=True)
         before = _before_type_annotations(tokens, before)
+        if before >= 0 and tokens[before] == 'suspend':
+            before = _before_type_annotations(tokens, _previous_code(tokens, before, line_breaks=True))
     return before >= 0 and tokens[before] in _TYPE_OPERATORS
 
 
