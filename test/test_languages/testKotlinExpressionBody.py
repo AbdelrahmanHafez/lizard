@@ -55,13 +55,13 @@ infix fun List<*>.combine(other: Int): Int = size + other
 fun genericInfix(input: Any, ready: Boolean): Int {
     fun local() = input as List<*> combine
         if (ready) 2 else 3
-    return local()
+    if (ready) return local() else return 0
 }
 
 fun postfixInfix(input: List<Int?>, ready: Boolean): Int {
     fun local() = input[0]!! `^`
         if (ready) 2 else 3
-    return local()
+    if (ready) return local() else return 0
 }
 
 fun typedTail(input: Any, ready: Boolean): Boolean {
@@ -74,8 +74,8 @@ fun typedTail(input: Any, ready: Boolean): Boolean {
         rows = [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[2:]]
 
         self.assertEqual(
-            [('local', 5, 6, 2), ('genericInfix', 4, 8, 1),
-             ('local', 11, 12, 2), ('postfixInfix', 10, 14, 1),
+            [('local', 5, 6, 2), ('genericInfix', 4, 8, 2),
+             ('local', 11, 12, 2), ('postfixInfix', 10, 14, 2),
              ('local', 17, 17, 1), ('typedTail', 16, 20, 2)],
             rows,
         )

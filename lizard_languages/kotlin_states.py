@@ -141,6 +141,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_if_condition = False
             self._expr_needs_branch = False
             self._expr_infix = False
+            self._expr_type_depth = None
+            self._expr_closed_type = False
+            self._expr_bang_after_operand = False
+            self._expr_postfix_assertion = False
             self._expr_annotated = False
             self.context.kotlin_expression_bodies.append(self)
             self._state = self._expression_body
@@ -220,13 +224,35 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _track_expression_tail(self, token):
         previous = self.last_token
         # An infix name can take its right operand on the next line.
+        after_operand = (self._expr_closed_type or self._expr_postfix_assertion
+                         or self._is_expression_name(previous) or previous in (')', ']', '}')
+                         or previous[:1].isdigit() or previous.startswith(('"', "'")))
         self._expr_infix = (not self._expr_infix and not self._expr_needs_branch
-                            and self._is_expression_name(token)
-                            and (self._is_expression_name(previous) or previous in (')', ']', '}')
-                                 or previous[:1].isdigit() or previous.startswith(('"', "'"))))
+                            and self._is_expression_name(token) and after_operand)
+        self._expr_postfix_assertion = token == '!' and self._expr_bang_after_operand
+        self._expr_bang_after_operand = (token == '!' and after_operand and previous != '!'
+                                         and not self._expr_needs_branch)
+        self._track_expression_type(token, previous)
         self._expr_needs_branch = False
         self._expr_if_condition = token == '(' and previous == 'if'
         self._expr_annotated = self._expr_annotated or token == '@'
+
+    def _track_expression_type(self, token, previous):
+        # A cast or type check can end with `>` without waiting for an operand.
+        self._expr_closed_type = False
+        if token in ('as', 'as?', 'is'):
+            self._expr_type_depth = 0
+        elif self._expr_type_depth is None:
+            return
+        elif token == '<':
+            self._expr_type_depth += 1
+        elif token == '>' and self._expr_type_depth:
+            self._expr_type_depth -= 1
+            if not self._expr_type_depth:
+                self._expr_closed_type = True
+                self._expr_type_depth = None
+        elif not self._expr_type_depth and token not in ('.', '?') and previous not in ('as', 'as?', 'is', '.'):
+            self._expr_type_depth = None
 
     def _is_expression_name(self, token):
         return (token[:1].isalpha() or token.startswith(('_', '`'))) and token not in self._EXPRESSION_CONTINUES
@@ -255,9 +281,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
+        incomplete = (self.last_token in self._EXPRESSION_CONTINUES
+                      and not (self._expr_closed_type or self._expr_postfix_assertion))
         return (function.defined_in_function and function.name
-                and not (self._expr_needs_branch or self._expr_infix or self._expr_annotated
-                         or self.last_token in self._EXPRESSION_CONTINUES))
+                and not (self._expr_needs_branch or self._expr_infix or self._expr_annotated or incomplete))
 
     def _end_expression_body(self, token):
         self._finish_expression_body()
