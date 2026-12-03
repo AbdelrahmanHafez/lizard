@@ -169,3 +169,46 @@ fun after() { }
              ('', 9, 9, 1), ('lookup', 8, 9, 1), ('after', 10, 10, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
         )
+
+    def test_definitely_non_null_cast_keeps_the_correct_if_owner(self):
+        source = '''\
+infix fun List<*>.combine(other: Int): Int = size + other
+
+fun <T> nonNullCast(input: Any, flag: Boolean): Int {
+    fun local() = input as List<T & Any> combine
+        if (flag) 2 else 3
+    if (flag) return local()
+    return 0
+}
+
+fun <T> nonNullCastFinished(input: Any, flag: Boolean): Int {
+    fun local() = input as List<T & Any>
+    if (flag) return local().size
+    return 0
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('combine', 1, 1, 1), ('local', 4, 5, 2), ('nonNullCast', 3, 8, 2),
+             ('local', 11, 11, 1), ('nonNullCastFinished', 10, 14, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
+    def test_callback_comparison_after_parenthesized_cast_ends_before_comma(self):
+        source = '''\
+private const val boundary = 8
+
+fun castComparison(n: Int, flag: Boolean) = Pair(
+    fun(value: Int) = value as (Int) < boundary,
+    n > (if (flag) 1 else 2),
+)
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('', 4, 4, 1), ('castComparison', 3, 6, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
