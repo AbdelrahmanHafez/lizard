@@ -71,3 +71,63 @@ fun select(choice: Int, flag: Boolean): () -> Int = when (choice) {
         self.assertEqual([('', 2, 2, 1), ('', 3, 3, 1), ('', 5, 5, 1), ('', 6, 6, 1),
                           ('select', 1, 7, 4)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_keeps_elvis_cast_continuation(self):
+        source = '''\
+fun select(choice: Int, callback: ((Int) -> Int)?, fallback: Any): () -> (Int) -> Int = when (choice) {
+    0 -> fun() = callback
+        ?: fallback as (Int) -> Int
+    else -> fun() = { value: Int -> value - 1 }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 3, 2), ('', 4, 4, 1), ('select', 1, 5, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_keeps_its_else_cast_continuation(self):
+        source = '''\
+fun select(flag: Boolean, callback: (Int) -> Int, fallback: Any): () -> (Int) -> Int =
+    when (flag) {
+        true -> fun() = if (flag) callback
+                        else fallback as (Int) -> Int
+        else -> fun() = { value: Int -> value - 1 }
+    }
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 3, 4, 2), ('', 5, 5, 1), ('select', 1, 6, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_when_multiline_condition_keeps_its_branch_point(self):
+        source = '''\
+fun select(choice: Int): () -> Int = when {
+    choice == 0 -> fun() = 50
+    choice > 0 &&
+        choice < 3 -> fun() = 51
+    else -> fun() = 52
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2, 1), ('', 4, 4, 1), ('', 5, 5, 1), ('select', 1, 6, 4)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_when_condition_can_keep_arrow_on_next_line(self):
+        source = '''\
+fun select(choice: Int): () -> Int = when (choice) {
+    0 -> fun() = 40
+    1,
+    2
+        -> fun() = 41
+    else -> fun() = 42
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2, 1), ('', 5, 5, 1), ('', 6, 6, 1), ('select', 1, 7, 3)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
