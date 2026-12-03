@@ -145,6 +145,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if token == '=':
             self._expr_nesting = 0
             self._has_direct_anonymous = False
+            self._expr_finished_anonymous = False
             self._expr_if_condition = False
             self._expr_needs_branch = False
             self._expr_infix = False
@@ -241,9 +242,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _track_expression_tail(self, token):
         previous = self.last_token
         # An infix name can take its right operand on the next line.
-        after_operand = (self._expr_closed_type or self._expr_postfix_assertion
+        after_operand = (self._expr_finished_anonymous or self._expr_closed_type or self._expr_postfix_assertion
                          or self._is_expression_name(previous) or previous in (')', ']', '}')
                          or previous[:1].isdigit() or previous.startswith(('"', "'")))
+        self._expr_finished_anonymous = False
         self._expr_postfix_assertion = token == '!' and self._expr_bang_after_operand
         self._expr_bang_after_operand = (token == '!' and after_operand and previous != '!'
                                          and not (self._expr_infix or self._expr_needs_branch))
@@ -351,9 +353,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 and not (self._expr_annotated or self._expression_needs_operand()))
 
     def _expression_needs_operand(self):
-        return (self._expr_needs_branch or self._expr_infix
-                or self.last_token in self._EXPRESSION_CONTINUES
-                and not (self._expr_closed_type or self._expr_postfix_assertion))
+        return (not self._expr_finished_anonymous
+                and (self._expr_needs_branch or self._expr_infix
+                     or self.last_token in self._EXPRESSION_CONTINUES
+                     and not (self._expr_closed_type or self._expr_postfix_assertion)))
 
     def _end_expression_body(self, token):
         self._finish_expression_body()
@@ -402,6 +405,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if self._expression_parent is not None:
             enclosing = self.context.current_function
             enclosing.end_line = max(enclosing.end_line, function.end_line)
+            parent = self._direct_expression_parent()
+            if parent is not None:
+                parent._expr_finished_anonymous = True
 
     def _receiver_annotation(self, _):
         self._state = self._function_name
