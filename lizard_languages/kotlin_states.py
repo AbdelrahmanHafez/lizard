@@ -1,7 +1,8 @@
 """State machine for Kotlin declarations and function bodies."""
 
-from .code_reader import CodeStateMachine
+from .code_reader import CodeStateMachine, _previous_code
 from .golike import GoLikeStates
+from .swift import _next_significant, is_identifier
 
 
 class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
@@ -30,9 +31,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     } | _ACCESSORS | _ACCESSOR_MODIFIERS
     _HEADER_OPERATORS = {':', 'where', '.', '->', ',', '<', '(', '&', 'suspend'}
 
-    def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None):
+    def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None,
+                 expression_parent=None):
         super().__init__(context)
         self._in_when_cases = in_when_cases
+        self._expression_parent = expression_parent
         self._expr_nesting = 0
         self._accessor_name = None
         self._accessor_declaration_scope = (
@@ -94,8 +97,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         # A name after `val`, `var` or `,` is not a keyword: `val type`,
         # `(name, set)`. A lambda or a `when` argument, a parameter
         # (`, val x`) and the `->` of a `when` branch keep their role.
-        if token in ('{', 'when', 'val', 'var') or (
-                token == '->' and self._in_when_cases):
+        if (token in ('{', 'when', 'val', 'var')
+                or token == '->' and self._in_when_cases
+                or token == 'fun' and self.last_token == ','):
             self.next(self._state_global, token)
         else:
             self._state = self._state_global
@@ -142,6 +146,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_needs_branch = False
             self._expr_infix = False
             self._expr_annotated = False
+            self._expr_angles = None if self.context.current_function.name else []
+            self._expr_type_end = -1
             self.context.kotlin_expression_bodies.append(self)
             self._state = self._expression_body
         elif token == '{':
@@ -198,6 +204,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._state = self._when_cases
 
     def _expression_body(self, token):
+        if (token == 'fun' and self._expr_nesting
+                and self.last_token in ('(', '[', ',', '=')):
+            self.sub_state(KotlinStates(self.context, expression_parent=self), token=token)
+            return
         if not self._expr_nesting:
             self._track_expression_tail(token)
         if token == 'when':
@@ -246,12 +256,30 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return (self.context.newline or self.last_token == ';'
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
-    def finish_expression_before(self, token, starts_branch):
+    def finish_expression_before(self, tokens, index, starts_branch):
         if self._state != self._expression_body or self._expr_nesting:
             return
+        token = tokens[index]
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
                 or starts_branch and self._ends_local_expression_before_branch()):
             self._finish_expression_body()
+        elif self._expr_angles is not None:
+            if (token in (')', ']', ';')
+                    or token == ',' and not self._callback_type_comma(tokens, index)):
+                self._finish_expression_body()
+            elif token == '<':
+                self._expr_angles.append(index)
+            elif token == '>' and self._expr_angles:
+                self._expr_angles.pop()
+
+    def _callback_type_comma(self, tokens, index):
+        # A confirmed close covers the remaining commas in the type list.
+        if index < self._expr_type_end:
+            return True
+        if not self._expr_angles:
+            return False
+        self._expr_type_end = _find_type_argument_end(tokens, index, self._expr_angles)
+        return index < self._expr_type_end
 
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
@@ -267,12 +295,16 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self.context.kotlin_expression_bodies.pop()
         self.context.end_of_function()
         self._state = self._state_global
+        if self._expression_parent is not None:
+            self._expression_parent.next(self._expression_parent.saved_state)
 
     def statemachine_before_return(self):
         if self._state == self._expression_body:
             self._finish_expression_body()
 
     def _function_name(self, token):
+        if token == '(' and self._expression_parent is not None:
+            return self.next(self._function_dec, token)
         if token == "<":
             self.next(self._template, token)
         elif token == "interface":
@@ -282,6 +314,16 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._state = self._receiver_annotation
         elif not self._receiver_type_end(token):
             return super(KotlinStates, self)._function_name(token)
+
+    def _function_impl(self, token):
+        if self._expression_parent is None:
+            super()._function_impl(token)
+        else:
+            self.sub_state(self.statemachine_clone(), self._finish_braced_callback)
+
+    def _finish_braced_callback(self):
+        self.context.end_of_function()
+        self.statemachine_return()
 
     def _receiver_annotation(self, _):
         self._state = self._function_name
@@ -311,3 +353,104 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if token != '{':
             return
         self.sub_state(KotlinStates(self.context, in_when_cases=True), callback)
+
+
+_TYPE_MODIFIERS = {'in', 'out', 'suspend', 'context'}
+_TYPE_GROUP_PREFIXES = {'<', ',', '(', '->', ':', '.', '&'} | _TYPE_MODIFIERS
+_TYPE_SYNTAX = {'.', ',', '?', '*', ':', '->', '&'}
+_NON_TYPE_NAMES = {
+    'if', 'else', 'when', 'try', 'catch', 'finally', 'return', 'throw',
+    'true', 'false', 'null', 'this', 'super', 'as', 'is',
+    'val', 'var', 'fun', 'object', 'class', 'interface',
+}
+
+
+def _find_type_argument_end(tokens, comma, angles):
+    # Check the arguments around a comma only when a preceding '<' could
+    # be a comparison. Only angles opened before the comma can own it.
+    depth = len(angles)
+    groups = []
+    previous = '<'
+    index = _next_significant(tokens, angles[-1] + 1)
+    while index is not None:
+        token = tokens[index]
+        if token == '@':
+            index = _after_type_annotation(tokens, index)
+            continue
+        if token == '(':
+            if previous not in _TYPE_GROUP_PREFIXES:
+                break  # A name followed by '(' is a call.
+            groups.append((depth, previous))
+        elif token == ')':
+            if not groups or groups[-1][0] != depth:
+                break  # This closes the caller's parentheses.
+            _, prefix = groups.pop()
+            if prefix in ('context', 'suspend'):
+                following = _next_significant(tokens, index + 1)
+                next_token = tokens[following] if following is not None else ''
+                if (next_token in ('', ',', '>', ')')
+                        or prefix == 'suspend' and next_token != '->'):
+                    break
+                if prefix == 'context':
+                    token = prefix
+        elif token == '<':
+            depth += 1
+        elif token == '>':
+            if groups and groups[-1][0] == depth:
+                break
+            depth -= 1
+            if index > comma and depth < len(angles) and not groups:
+                if _has_type_argument_suffix(tokens, index, angles[depth]):
+                    return index
+            if not depth:
+                break
+        elif _is_type_name(token):
+            if _is_type_name(previous) and previous not in _TYPE_MODIFIERS:
+                break
+        elif token not in _TYPE_SYNTAX and not (token.startswith('<') and token.endswith('>')):
+            break  # Indexing and expression operators cannot appear in a type.
+        previous = token
+        index = _next_significant(tokens, index + 1)
+    return -1
+
+
+def _has_type_argument_suffix(tokens, closing, opening):
+    suffix = _next_significant(tokens, closing + 1)
+    if suffix is not None and (
+            tokens[suffix] in ('(', '{', '.', '?', '::', '@')
+            or _is_type_name(tokens[suffix]) and tokens[suffix + 1:suffix + 2] == ['@']):
+        return True
+    # A cast or type check can end with the type, `value as Map<K, V>`.
+    name = _previous_code(tokens, opening, line_breaks=True)
+    before = _previous_code(tokens, name, line_breaks=True)
+    while before > 0 and tokens[before] == '.':
+        name = _previous_code(tokens, before, line_breaks=True)
+        before = _previous_code(tokens, name, line_breaks=True)
+    return before >= 0 and tokens[before] in ('as', 'as?', 'is')
+
+
+def _after_type_annotation(tokens, index):
+    name = _next_significant(tokens, index + 1)
+    while name is not None and is_identifier(tokens[name]):
+        index = _next_significant(tokens, name + 1)
+        if index is None or tokens[index] != '.':
+            break
+        name = _next_significant(tokens, index + 1)
+    else:
+        return None
+    if index is None or tokens[index] != '(':
+        return index
+    depth = 1
+    for part in range(index + 1, len(tokens)):
+        if tokens[part] == '(':
+            depth += 1
+        elif tokens[part] == ')':
+            depth -= 1
+            if not depth:
+                return _next_significant(tokens, part + 1)
+    return None
+
+
+def _is_type_name(token):
+    name = token.rstrip('?')
+    return is_identifier(name) and name not in _NON_TYPE_NAMES

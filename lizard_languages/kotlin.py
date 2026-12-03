@@ -84,7 +84,7 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         for index, token in enumerate(tokens):
             if bodies:
                 starts_branch = token == 'if' and _starts_line(tokens, index)
-                bodies[-1].finish_expression_before(token, starts_branch)
+                bodies[-1].finish_expression_before(tokens, index, starts_branch)
             yield token
 
     @staticmethod
