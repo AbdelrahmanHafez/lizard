@@ -449,9 +449,12 @@ def _find_type_argument_end(tokens, comma, angles):
 
 def _has_type_argument_suffix(tokens, closing, opening):
     name = _previous_code(tokens, opening, line_breaks=True)
-    # After `value as @Mark() (T)`, '<' compares values.
-    if name >= 0 and tokens[name] == ')':
-        before = _before_group(tokens, name, '(', ')')
+    # After `value as @Mark() (T)?`, '<' compares values.
+    type_end = name
+    while type_end >= 0 and tokens[type_end] in ('?', '??'):
+        type_end = _previous_code(tokens, type_end, line_breaks=True)
+    if type_end >= 0 and tokens[type_end] == ')':
+        before = _before_group(tokens, type_end, '(', ')')
         if _follows_type_operator(tokens, before):
             return False
     suffix = _next_significant(tokens, closing + 1)
