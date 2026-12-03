@@ -226,7 +226,7 @@ class Counter {{
         source = '''\
 @Target(AnnotationTarget.TYPE)
 annotation class Mark
-fun select(flag: Boolean, value: Any): Int = run {{
+fun <T> select(flag: Boolean, value: Any): Int = run {{
     fun local() = value {cast}
     if (flag) local().hashCode() else 0
 }}
@@ -234,7 +234,9 @@ fun select(flag: Boolean, value: Any): Int = run {{
         casts = ('as @Mark() (String)', 'as @Mark() () -> Int', 'as? @Mark() (() -> Int)?',
                  'as @Mark() () -> () -> Int', 'as @Mark() String.() -> Int',
                  'as @Mark() suspend () -> Int', 'as @Mark() () -> List<Int>',
-                 'as @Mark() () -> @Mark() Int', 'as @Mark() (count: Int) -> @Mark() () -> Int')
+                 'as @Mark() () -> @Mark() Int', 'as @Mark() (count: Int) -> @Mark() () -> Int',
+                 'as () -> suspend @Mark() () -> Int', 'as () -> @Mark() suspend () -> Int',
+                 'as @Mark() () -> T & Any', 'as @Mark() () -> @Mark() T & @Mark() Any')
         for cast in casts:
             with self.subTest(cast=cast):
                 result = get_kotlin_function_list(source.format(cast=cast))
