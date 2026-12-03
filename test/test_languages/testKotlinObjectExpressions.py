@@ -58,3 +58,71 @@ fun after() = false
 
         self.assertEqual([('accepts', 5, 5), ('accepts', 8, 8), ('', 3, 9), ('callback', 3, 9), ('after', 10, 10)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_initializer_does_not_extend_previous_object_method(self):
+        source = '''\
+interface Value { fun value(): Int }
+fun factory(flag: Boolean): Value = object : Value {
+    override fun value() = 0
+    init {
+        check(if (flag) value() == 0 else true)
+    }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('value', 3, 3, 1), ('factory', 2, 7, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_if_delegate_keeps_object_methods_in_the_object(self):
+        source = '''\
+interface Value { fun value(): Int }
+fun choose(simple: Value, other: Value, flag: Boolean): Value = object : Value by if (flag) {
+    simple
+} else {
+    other
+} {
+    override fun value() = if (flag) 2 else 1
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('value', 7, 7, 2), ('choose', 2, 8, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_try_delegate_keeps_object_methods_in_the_object(self):
+        source = '''\
+interface Value { fun value(): Int }
+fun wrap(make: () -> Value, backup: Value, flag: Boolean): Value = object : Value by try {
+    make()
+} catch (error: RuntimeException) {
+    backup
+} finally {
+    check(true)
+} {
+    override fun value() = if (flag) 2 else 1
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('value', 9, 9, 2), ('wrap', 2, 10, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_object_ends_before_next_named_object(self):
+        source = '''\
+interface Value { fun value(): Int }
+fun factory(flag: Boolean): Value = object : Value {
+    override fun value() = if (flag) 0 else 1
+}
+private object Other {
+    fun value(flag: Boolean) = if (flag) 2 else 3
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('value', 3, 3, 2), ('factory', 2, 4, 1), ('value', 6, 6, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
