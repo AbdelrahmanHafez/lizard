@@ -28,3 +28,29 @@ fun pick(strict: Boolean, reverse: Boolean): (Int) -> Int =
 
         self.assertEqual([('', 2, 2, 2), ('', 3, 3, 1), ('pick', 1, 3, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_conditional_in_block_keeps_branch_functions_separate(self):
+        source = '''\
+fun returned(flag: Boolean): () -> Int {
+    return if (flag) fun() = 1 else fun() =
+        2
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2, 1), ('', 2, 3, 1), ('returned', 1, 4, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_ends_before_next_arm(self):
+        source = '''\
+fun select(flag: Boolean) = when (flag) {
+    true -> fun() = 1
+    else -> fun() = 2
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2, 1), ('', 3, 3, 1), ('select', 1, 4, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
