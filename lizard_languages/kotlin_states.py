@@ -531,12 +531,14 @@ def _control_before_body(tokens, index):
     end = _previous_code(tokens, index, line_breaks=True)
     # Annotations prefix the body and can occupy a separate line.
     while end >= 0:
-        if tokens[end] in ('do', 'else', 'try', 'finally'):
+        if tokens[end] in ('do', 'else', 'try') or (tokens[end] == 'finally' and _follows_try_block(tokens, end)):
             return end
         if tokens[end] == ')':
             header = _before_group(tokens, end, '(', ')')
-            if header >= 0 and tokens[header] in ('for', 'if', 'while', 'catch'):
-                return header
+            if header >= 0:
+                keyword = tokens[header]
+                if keyword in ('for', 'if', 'while') or (keyword == 'catch' and _follows_try_block(tokens, header)):
+                    return header
         if tokens[end] == '@' and end > 0 and is_identifier(tokens[end - 1]):
             end = _previous_code(tokens, end - 1, line_breaks=True)
             continue
@@ -545,6 +547,23 @@ def _control_before_body(tokens, index):
             break
         end = _previous_code(tokens, annotation, line_breaks=True)
     return -1
+
+
+def _follows_try_block(tokens, handler):
+    end = _previous_code(tokens, handler, line_breaks=True)
+    while end >= 0 and tokens[end] == '}':
+        before = _before_group(tokens, end, '{', '}')
+        if before < 0:
+            break
+        if tokens[before] == 'try':
+            return True
+        if tokens[before] != ')':
+            break
+        catch = _before_group(tokens, before, '(', ')')
+        if catch < 0 or tokens[catch] != 'catch':
+            break
+        end = _previous_code(tokens, catch, line_breaks=True)
+    return False
 
 
 def _continues_if_after_semicolon(tokens, index):
