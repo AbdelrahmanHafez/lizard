@@ -346,6 +346,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_body_operand = token
         if self._expr_nesting:
             return
+        if (self._accessor_name and token in self._ACCESSORS
+                and tokens[index + 1:index + 2] == ['@']):
+            self._expr_body_operand = token
+            return
         if token == 'else' and not self.context.current_function.name and not self._expr_open_ifs:
             self._finish_expression_body()
             return
@@ -411,7 +415,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         owner = parent or self
         return ((following != index or parent or self._has_direct_anonymous or local_class_member or contains_object)
                 and token in self._ACCESSORS and owner._accessor_name is not None
-                and token != owner._accessor_name)
+                and token != owner._accessor_name and tokens[following + 1:following + 2] != ['@'])
 
     def _direct_expression_parent(self):
         parent = self._expression_parent
@@ -706,7 +710,7 @@ def _continues_if_after_semicolon(tokens, index):
     return body is not None and tokens[body] != '->'
 
 
-def _find_type_argument_end(tokens, comma, angles):
+def _find_type_argument_end(tokens, comma, angles, required_close=None):
     # Check the arguments around a comma only when a preceding '<' could
     # be a comparison. Only angles opened before the comma can own it.
     depth = len(angles)
@@ -741,7 +745,8 @@ def _find_type_argument_end(tokens, comma, angles):
                 break
             depth -= 1
             if index > comma and depth < len(angles) and not groups:
-                if _has_type_argument_suffix(tokens, index, angles[depth]):
+                if (index == required_close or required_close is None
+                        and _has_type_argument_suffix(tokens, index, angles[depth])):
                     return index
             if not depth:
                 break
@@ -786,15 +791,33 @@ def _before_completed_cast_type(tokens, end):
 def _follows_cast_target(tokens, index):
     # Expressions in type annotations can interrupt the type tail tracker.
     end = _previous_code(tokens, index, line_breaks=True)
+    before = _before_cast_type_atom(tokens, end)
+    while before >= 0 and tokens[before] == '->':
+        parameters = _previous_code(tokens, before, line_breaks=True)
+        if parameters < 0 or tokens[parameters] != ')':
+            return False
+        before = _before_group(tokens, parameters, '(', ')')
+        if before >= 0 and tokens[before] == '.':
+            receiver = _previous_code(tokens, before, line_breaks=True)
+            before = _before_cast_type_atom(tokens, receiver)
+        if before >= 0 and tokens[before] == 'suspend':
+            before = _previous_code(tokens, before, line_breaks=True)
+    return _follows_type_operator(tokens, before)
+
+
+def _before_cast_type_atom(tokens, end):
     while end >= 0 and tokens[end] in _NULLABLE_MARKERS:
         end = _previous_code(tokens, end, line_breaks=True)
-    if end >= 0 and tokens[end] == '>':
+    if end < 0:
+        return -1
+    if tokens[end] == ')':
+        return _before_group(tokens, end, '(', ')')
+    if tokens[end] == '>':
         opening = _matching_delimiter(tokens, end, '>', '<', -1)
-        if opening is None or _find_type_argument_end(tokens, opening, [opening]) != end:
-            return False
+        if opening is None or _find_type_argument_end(tokens, opening, [opening], required_close=end) != end:
+            return -1
     name = _before_type_arguments(tokens, end)
-    return (name >= 0 and _is_type_name(tokens[name])
-            and _follows_type_operator(tokens, _before_qualified_name(tokens, name)))
+    return _before_qualified_name(tokens, name) if name >= 0 and _is_type_name(tokens[name]) else -1
 
 
 def _follows_type_operator(tokens, index):
