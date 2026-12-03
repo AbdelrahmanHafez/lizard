@@ -69,3 +69,42 @@ fun after() { }
              ('', 7, 7, 1), ('handlers', 6, 9, 2), ('after', 11, 11, 1)],
             rows,
         )
+
+    def test_callback_comma_before_call_or_index_comparisons(self):
+        result = get_kotlin_function_list('''\
+private const val LIMIT = 4
+fun callArgument(n: Int, flag: Boolean) = Pair(
+    fun(value: Int) = value < LIMIT,
+    kotlin.math.abs(n) > (if (flag) 1 else 0),
+)
+fun indexArgument(limits: IntArray, flag: Boolean) {
+    Pair(fun(value: Int) = value < LIMIT,
+         limits[0] > (if (flag) 1 else 0))
+}
+fun after() { }
+        ''')
+
+        self.assertEqual(
+            [('', 3, 3, 1), ('callArgument', 2, 5, 2),
+             ('', 7, 7, 1), ('indexArgument', 6, 9, 2), ('after', 10, 10, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
+    def test_callbacks_keep_type_commas_and_return_closing_delimiters(self):
+        result = get_kotlin_function_list('''\
+fun handlers(value: Any, flag: Boolean) = Triple(
+    fun() = emptyMap<String,
+        Map<Int, (Int, Int) -> Int>>(),
+    (fun() = value as Map<String, (Int) -> Int>),
+    if (flag) 1 else 0,
+)
+fun lookup(callbacks: Map<(Int) -> Boolean, Int>) =
+    callbacks[fun(n: Int) = n < 4]
+fun after() { }
+        ''')
+
+        self.assertEqual(
+            [('', 2, 3, 1), ('', 4, 4, 1), ('handlers', 1, 6, 2),
+             ('', 8, 8, 1), ('lookup', 7, 8, 1), ('after', 9, 9, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )

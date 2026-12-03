@@ -76,7 +76,7 @@ fun outer() {
 }
 fun after() {}
         ''')
-        self.assertEqual([("outer", 2, 4), ("after", 5, 5)],
+        self.assertEqual([("", 3, 3), ("outer", 2, 4), ("after", 5, 5)],
                          [(f.name, f.start_line, f.end_line) for f in result])
 
     def test_trailing_comma_in_lambda_parameters(self):
