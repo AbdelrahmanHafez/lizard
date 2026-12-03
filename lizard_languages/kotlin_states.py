@@ -324,8 +324,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 or not _starts_line(tokens, index)):
             return False
         following = index
+        annotated = False
         while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
             if tokens[following] == '@':
+                annotated = True
                 following = _after_type_annotation(tokens, following)
             else:
                 following = _next_significant(tokens, following + 1)
@@ -335,7 +337,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if following != index and token in self._EXPRESSION_BODY_ENDERS:
             return True
         owner = parent or self
-        return (token in self._ACCESSORS and owner._accessor_name is not None
+        # An annotated get or set can be a call within the expression.
+        return (not annotated and token in self._ACCESSORS and owner._accessor_name is not None
                 and token != owner._accessor_name)
 
     def _direct_expression_parent(self):
