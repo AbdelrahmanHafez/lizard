@@ -62,3 +62,76 @@ fun select(flag: Boolean): Int = run {
 
         self.assertEqual([('read', 2, 3, 2), ('select', 1, 5, 1)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_succeeding_call_or_loop_stays_in_enclosing_function(self):
+        source = '''\
+fun <T> pass(value: T): T = value
+fun select(flag: Boolean): Int = run {{
+    fun local() = 1
+    {statement}
+    local()
+}}
+        '''
+
+        statements = (
+            'pass<Int>(if (flag) local() else 2)',
+            'run { if (flag) local() else 2 }',
+            'kotlin.run { if (flag) local() else 2 }',
+            'next@ { if (flag) return@next local() else 2 }',
+            'while (flag) break',
+        )
+        for statement in statements:
+            with self.subTest(statement=statement):
+                result = get_kotlin_function_list(source.format(statement=statement))
+
+                self.assertEqual([('pass', 1, 1, 1), ('local', 3, 3, 1), ('select', 2, 6, 2)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_nested_block_keeps_succeeding_call_in_enclosing_function(self):
+        source = '''\
+fun pass(value: Int): Int = value
+fun select(flag: Boolean): Int = run {
+    if (flag) {
+        fun local() = if (flag) 1 else 2
+        pass(if (flag) local() else 0)
+    } else {
+        3
+    }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('pass', 1, 1, 1), ('local', 4, 4, 2), ('select', 2, 9, 3)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_local_function_keeps_call_with_its_annotation(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark
+fun select(): Int = run {
+    fun local() =
+        @Mark
+        run { 1 }
+    local()
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('local', 5, 7, 1), ('select', 4, 9, 1)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_cast_in_ordinary_block_ends_before_next_lambda(self):
+        source = '''\
+fun register(value: Any) {
+    fun snapshot() = value as List<String?>
+    { if (snapshot().isEmpty()) println(value) }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('snapshot', 2, 2, 1), ('register', 1, 4, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
