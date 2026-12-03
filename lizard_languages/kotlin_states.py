@@ -34,11 +34,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     _EXPRESSION_DECLARATION_PREFIXES = _DECLARATION_STARTS - _EXPRESSION_BODY_ENDERS - _ACCESSORS
 
     def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None,
-                 expression_parent=None, in_expression_block=False):
+                 expression_parent=None):
         super().__init__(context)
         self._in_when_cases = in_when_cases
         self._expression_parent = expression_parent
-        self._in_expression_block = in_expression_block
         self._expr_nesting = 0
         self._accessor_name = None
         self._accessor_declaration_scope = (
@@ -245,7 +244,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 return
             self._expr_body_operand = None
         if token == '{':
-            self.sub_state(KotlinStates(self.context, in_expression_block=True))
+            self.sub_state(self.statemachine_clone())
             return
         if token in ('(', '['):
             self._expr_nesting += 1
@@ -371,7 +370,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
                 or token in ('if', 'while') and self._starts_statement_after_expression(tokens, index)
-                or self._in_expression_block and self._starts_block_statement(tokens, index)
+                or self.context.current_function.defined_in_function and self._starts_block_statement(tokens, index)
                 or token in self._DECLARATION_STARTS and self._starts_following_declaration(tokens, index)):
             self._finish_expression_body()
         elif self._expr_angles is not None:
@@ -436,15 +435,19 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _starts_block_statement(self, tokens, index):
         token = tokens[index]
-        if token != '{' and not _is_callable_name(token):
+        if not self.context.current_function.name or self._expr_object_headers or self._expr_type_depth:
             return False
-        if (self._expr_object_headers or not _starts_line(tokens, index)
-                or not self._ends_local_expression_before_branch() or self._starts_control_body(tokens, index)):
+        if (not _starts_line(tokens, index) or self._expression_needs_operand()
+                or self._starts_control_body(tokens, index)):
             return False
-        if token == '{':
+        previous = _previous_code(tokens, index, line_breaks=True)
+        annotation = _type_annotation_prefix(tokens, previous) if previous >= 0 else -1
+        if annotation >= 0 and tokens[annotation] == '@':
+            return False
+        if _starts_prefixed_block(tokens, index):
             return not _continues_with_lambda(tokens, index)
-        following = _next_significant(tokens, index + 1)
-        return following is not None and tokens[following] == '('
+        return (token in ('while', 'for', 'do', 'return', 'throw', 'when', 'try')
+                or _is_callable_name(token) and token not in self._EXPRESSION_CONTINUES)
 
     def _starts_control_body(self, tokens, index):
         if self._expr_finished_anonymous:
