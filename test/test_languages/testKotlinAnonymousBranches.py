@@ -200,3 +200,43 @@ fun select(choice: Int, builder: ((() -> Any) -> Any)?,
 
                 self.assertEqual([('', 3, 5, 2), ('', 6, 6, 1), ('select', 1, 7, 2)],
                                  [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_set_label_keeps_lambda_in_getter(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION, AnnotationTarget.PROPERTY_SETTER)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark(val enabled: Boolean)
+fun take(block: () -> Int) = block()
+class Counter {{
+    var count = 0
+        get() = take()
+            {annotation}set@ {{ if (field == 0) return@set 1 else 2 }}
+        @Mark(false)
+        set(value) {{ field = value }}
+}}
+        '''
+        for annotation in ('@Mark(true) ', ''):
+            with self.subTest(annotation=annotation):
+                result = get_kotlin_function_list(source.format(annotation=annotation))
+
+                self.assertEqual([('take', 4, 4, 1), ('get', 7, 8, 2), ('set', 10, 10, 1)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_annotated_grouped_and_function_casts_end_before_caller_branch(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE)
+annotation class Mark
+fun select(flag: Boolean, value: Any): Int = run {{
+    fun local() = value {cast}
+    if (flag) local().hashCode() else 0
+}}
+        '''
+        casts = ('as @Mark() (String)', 'as @Mark() () -> Int', 'as? @Mark() (() -> Int)?',
+                 'as @Mark() () -> () -> Int', 'as @Mark() String.() -> Int',
+                 'as @Mark() suspend () -> Int', 'as @Mark() () -> List<Int>')
+        for cast in casts:
+            with self.subTest(cast=cast):
+                result = get_kotlin_function_list(source.format(cast=cast))
+
+                self.assertEqual([('local', 4, 4, 1), ('select', 3, 6, 2)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
