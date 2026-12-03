@@ -148,3 +148,38 @@ fun after() = 3
 
         self.assertEqual([('', 1, 1), ('', 1, 1), ('factory', 1, 1)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_returned_anonymous_function_ends_before_caller_if(self):
+        source = '''\
+fun caller(flag: Boolean): Int {
+    fun factory() = fun() = 1
+    if (flag) return factory()()
+    return 2
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('', 2, 2, 1), ('factory', 2, 2, 1), ('caller', 1, 5, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
+    def test_returned_anonymous_function_ends_before_modified_declaration(self):
+        result = get_kotlin_function_list('fun factory() = fun() = 1\nprivate fun after() = 2')
+
+        self.assertEqual([('', 1, 1), ('factory', 1, 1), ('after', 2, 2)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_getter_returning_anonymous_function_ends_before_setter(self):
+        source = '''\
+var handler: () -> Int
+    get() = fun() = 1
+    set(value) { value() }
+fun after() = 3
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2), ('get', 2, 2), ('set', 3, 3), ('after', 4, 4)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
