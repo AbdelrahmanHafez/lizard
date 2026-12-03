@@ -792,7 +792,8 @@ def _follows_cast_target(tokens, index):
     # Expressions in type annotations can interrupt the type tail tracker.
     end = _previous_code(tokens, index, line_breaks=True)
     before = _before_type_annotations(tokens, _before_cast_type_atom(tokens, end))
-    if end >= 0 and tokens[end] == 'Any' and before >= 0 and tokens[before] == '&':
+    # Kotlin uses a single '&' in types, including before a parenthesized bound.
+    if before >= 0 and tokens[before] == '&':
         parameter = _previous_code(tokens, before, line_breaks=True)
         before = _before_type_annotations(tokens, _before_cast_type_atom(tokens, parameter))
     while before >= 0 and tokens[before] == '->':
