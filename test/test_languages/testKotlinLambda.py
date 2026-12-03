@@ -142,3 +142,9 @@ fun after() = 3
              ('braced', 3, 5, 1), ('after', 6, 6, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
         )
+
+    def test_returned_anonymous_functions_at_end_of_file(self):
+        result = get_kotlin_function_list('fun factory() = fun() = fun() = 1')
+
+        self.assertEqual([('', 1, 1), ('', 1, 1), ('factory', 1, 1)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
