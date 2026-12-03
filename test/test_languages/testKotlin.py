@@ -1,5 +1,6 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
 from lizard_languages import KotlinReader
 from .kotlin_helpers import get_kotlin_function_list
 
@@ -169,6 +170,24 @@ fun after() { }
             [('receive', 2, 2, 1), ('tryReceive', 6, 10, 2),
              ('get', 13, 13, 1), ('set', 14, 14, 1), ('after', 16, 16, 1)],
             rows,
+        )
+
+    def test_local_expression_body_keeps_following_branch_in_caller(self):
+        source = '''\
+fun outer(xs: List<String>): Int {
+    fun score(s: String) = s.length * 2
+    if (xs.isEmpty()) return 0
+    return xs.sumOf { score(it) }
+}
+fun after() { }
+        '''
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+        functions = analyzer.analyze_source_code('scoring.kt', source).function_list
+
+        self.assertEqual(
+            [('score', 2, 2, 1, 0), ('outer', 1, 5, 2, 1), ('after', 6, 6, 1, 0)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+              f.cognitive_complexity) for f in functions],
         )
 
     def test_generic_function(self):
