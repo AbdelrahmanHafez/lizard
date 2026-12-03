@@ -14,7 +14,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     _BEFORE_ACCESSOR_IDENTIFIER = {'.', '::', '@', ':', '=', 'typealias', '(', '[', '?:'}
     _ACCESSOR_MODIFIERS = {'public', 'protected', 'internal', 'private', 'inline', 'external'}
     _EXPRESSION_BODY_ENDERS = {
-        'fun', 'class', 'interface', 'val', 'var',
+        'fun', 'class', 'interface', 'val', 'var', 'typealias',
     }
     _EXPRESSION_CONTINUES = {
         '=', '.', '::', ',', ':', '->', '+', '-', '*', '/', '%', '&&', '||', '!',
@@ -409,7 +409,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if following != index and token in self._EXPRESSION_BODY_ENDERS:
             return True
         owner = parent or self
-        return ((parent or self._has_direct_anonymous or local_class_member or contains_object)
+        return ((following != index or parent or self._has_direct_anonymous or local_class_member or contains_object)
                 and token in self._ACCESSORS and owner._accessor_name is not None
                 and token != owner._accessor_name)
 
@@ -427,12 +427,19 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return index < self._expr_type_end
 
     def _starts_statement_after_expression(self, tokens, index):
-        if (not self._ends_local_expression_before_branch() or not _starts_line(tokens, index)
+        parent = self._direct_expression_parent()
+        function = self.context.current_function
+        local_expression = function.defined_in_function and (function.name or parent)
+        if (not (local_expression or self._has_direct_anonymous) or not _starts_line(tokens, index)
                 or self._starts_control_body(tokens, index)):
+            return False
+        if self._expr_annotated and _follows_cast_target(tokens, index):
+            return True
+        if self._expression_needs_operand():
             return False
         if tokens[index] == 'if':
             return not self._expr_annotated
-        return self._has_direct_anonymous or self._direct_expression_parent()
+        return self._has_direct_anonymous or parent
 
     def _starts_block_statement(self, tokens, index):
         token = tokens[index]
@@ -459,11 +466,6 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         # A do can omit its body and go straight to its while condition.
         return not (tokens[control] == 'do' and tokens[index] == 'while'
                     and control == _previous_code(tokens, index, line_breaks=True))
-
-    def _ends_local_expression_before_branch(self):
-        function = self.context.current_function
-        local_expression = function.defined_in_function and (function.name or self._direct_expression_parent())
-        return (local_expression or self._has_direct_anonymous) and not self._expression_needs_operand()
 
     def _expression_needs_operand(self):
         return (not self._expr_finished_anonymous
@@ -641,7 +643,7 @@ def _follows_call(tokens, index):
     token = tokens[name]
     if token.endswith('!!'):
         token = token[:-2]
-    return token in (')', ']') or _is_callable_name(token)
+    return token in (')', ']', 'this') or _is_callable_name(token)
 
 
 def _is_callable_name(token):
@@ -779,6 +781,20 @@ def _before_completed_cast_type(tokens, end):
     if name >= 0 and _is_type_name(tokens[name]) and (name != end or tokens[name].endswith('?')):
         return _before_qualified_name(tokens, name)
     return -1
+
+
+def _follows_cast_target(tokens, index):
+    # Expressions in type annotations can interrupt the type tail tracker.
+    end = _previous_code(tokens, index, line_breaks=True)
+    while end >= 0 and tokens[end] in _NULLABLE_MARKERS:
+        end = _previous_code(tokens, end, line_breaks=True)
+    if end >= 0 and tokens[end] == '>':
+        opening = _matching_delimiter(tokens, end, '>', '<', -1)
+        if opening is None or _find_type_argument_end(tokens, opening, [opening]) != end:
+            return False
+    name = _before_type_arguments(tokens, end)
+    return (name >= 0 and _is_type_name(tokens[name])
+            and _follows_type_operator(tokens, _before_qualified_name(tokens, name)))
 
 
 def _follows_type_operator(tokens, index):
