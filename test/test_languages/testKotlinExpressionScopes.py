@@ -198,22 +198,24 @@ class Callable {
         self.assertEqual([('invoke', 2, 2, 1), ('local', 4, 5, 2), ('select', 3, 7, 1)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
-    def test_annotated_generic_cast_ends_before_next_statement(self):
+    def test_annotated_cast_ends_before_next_statement(self):
         source = '''\
 @Target(AnnotationTarget.TYPE)
 annotation class Mark(val value: Int)
-fun select(flag: Boolean, value: Any): Int = run {
+fun select(flag: Boolean, value: Any): Int = run {{
     fun local() = value as
         @Mark(1)
-        List<String>
-    if (flag) local().size else 0
-}
+        {target}
+    if (flag) local().hashCode() else 0
+}}
         '''
 
-        result = get_kotlin_function_list(source)
+        for target in ('List<String>', 'List<String?>', 'List<@Mark(2) String>', 'String?'):
+            with self.subTest(target=target):
+                result = get_kotlin_function_list(source.format(target=target))
 
-        self.assertEqual([('local', 4, 6, 1), ('select', 3, 8, 2)],
-                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+                self.assertEqual([('local', 4, 6, 1), ('select', 3, 8, 2)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
     def test_expression_body_ends_before_type_alias(self):
         source = '''\
