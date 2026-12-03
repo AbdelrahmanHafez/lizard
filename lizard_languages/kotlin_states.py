@@ -347,7 +347,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if self._expr_nesting:
             return
         if (self._accessor_name and token in self._ACCESSORS
-                and tokens[index + 1:index + 2] == ['@']):
+                and (tokens[index + 1:index + 2] == ['@'] or self._starts_control_body(tokens, index)
+                     or self._expr_annotated and _follows_annotation(tokens, index))):
             self._expr_body_operand = token
             return
         if token == 'else' and not self.context.current_function.name and not self._expr_open_ifs:
@@ -629,6 +630,8 @@ def _accessor_has_body(tokens, index):
 
 def _follows_annotation(tokens, index):
     previous = _previous_code(tokens, index, line_breaks=True)
+    while previous >= 0 and tokens[previous] == '!':
+        previous = _previous_code(tokens, previous, line_breaks=True)
     annotation = _type_annotation_prefix(tokens, previous) if previous >= 0 else -1
     return annotation >= 0 and tokens[annotation] == '@'
 
