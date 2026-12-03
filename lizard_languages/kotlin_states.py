@@ -14,6 +14,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     _EXPRESSION_BODY_ENDERS = {
         'fun', 'class', 'interface', 'val', 'var',
     }
+    _EXPRESSION_CONTINUES = {
+        '=', '.', '::', ',', ':', '->', '+', '-', '*', '/', '%', '&&', '||', '!',
+        '?:', '==', '!=', '===', '!==', '<', '>', '<=', '>=', 'in', 'is', 'as', 'as?',
+        '@', 'if', 'else', 'when', 'object', 'throw', 'try', 'catch', 'finally',
+    }
     _TYPE_PUNCTUATION = {'.', '?', '<', '>', ',', '(', ')', '->', '*'}
     # Words that start a declaration when they begin a line.
     _DECLARATION_STARTS = {
@@ -133,6 +138,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _expect_function_impl(self, token):
         if token == '=':
             self._expr_nesting = 0
+            self._expr_if_condition = False
+            self._expr_needs_branch = False
+            self._expr_infix = False
+            self._expr_annotated = False
             self.context.kotlin_expression_bodies.append(self)
             self._state = self._expression_body
         elif token == '{':
@@ -189,6 +198,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._state = self._when_cases
 
     def _expression_body(self, token):
+        if not self._expr_nesting:
+            self._track_expression_tail(token)
         if token == 'when':
             self._start_when(self._expression_body)
             return
@@ -198,12 +209,27 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if token in ')]}':
             if self._expr_nesting > 0:
                 self._expr_nesting -= 1
+                self._expr_needs_branch = not self._expr_nesting and self._expr_if_condition
                 return
             if token == '}':
                 self._end_expression_body(token)
             return
         if self._expr_nesting == 0 and self._is_expression_body_ender(token):
             self._end_expression_body(token)
+
+    def _track_expression_tail(self, token):
+        previous = self.last_token
+        # An infix name can take its right operand on the next line.
+        self._expr_infix = (not self._expr_infix and not self._expr_needs_branch
+                            and self._is_expression_name(token)
+                            and (self._is_expression_name(previous) or previous in (')', ']', '}')
+                                 or previous[:1].isdigit() or previous.startswith(('"', "'"))))
+        self._expr_needs_branch = False
+        self._expr_if_condition = token == '(' and previous == 'if'
+        self._expr_annotated = self._expr_annotated or token == '@'
+
+    def _is_expression_name(self, token):
+        return (token[:1].isalpha() or token.startswith(('_', '`'))) and token not in self._EXPRESSION_CONTINUES
 
     def _is_expression_body_ender(self, token):
         if token in self._ACCESSORS:
@@ -220,11 +246,18 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return (self.context.newline or self.last_token == ';'
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
-    def finish_expression_before(self, token):
-        # A following declaration or enclosing brace belongs to the outer scope.
-        if self._state == self._expression_body and not self._expr_nesting and (
-                token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)):
+    def finish_expression_before(self, token, starts_branch):
+        if self._state != self._expression_body or self._expr_nesting:
+            return
+        if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
+                or starts_branch and self._ends_local_expression_before_branch()):
             self._finish_expression_body()
+
+    def _ends_local_expression_before_branch(self):
+        function = self.context.current_function
+        return (function.defined_in_function and function.name
+                and not (self._expr_needs_branch or self._expr_infix or self._expr_annotated
+                         or self.last_token in self._EXPRESSION_CONTINUES))
 
     def _end_expression_body(self, token):
         self._finish_expression_body()
