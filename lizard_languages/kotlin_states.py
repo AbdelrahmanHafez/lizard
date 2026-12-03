@@ -367,12 +367,12 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return index < self._expr_type_end
 
     def _starts_statement_after_expression(self, tokens, index):
-        if not self._ends_local_expression_before_branch() or not _starts_line(tokens, index):
+        if (not self._ends_local_expression_before_branch() or not _starts_line(tokens, index)
+                or self._starts_control_body(tokens, index)):
             return False
         if tokens[index] == 'if':
-            return True
-        return ((self._has_direct_anonymous or self._direct_expression_parent())
-                and not self._starts_control_body(tokens, index))
+            return not self._expr_annotated
+        return self._has_direct_anonymous or self._direct_expression_parent()
 
     def _starts_control_body(self, tokens, index):
         if self._expr_finished_anonymous:
@@ -387,8 +387,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
         local_expression = function.defined_in_function and (function.name or self._direct_expression_parent())
-        return ((local_expression or self._has_direct_anonymous)
-                and not (self._expr_annotated or self._expression_needs_operand()))
+        return (local_expression or self._has_direct_anonymous) and not self._expression_needs_operand()
 
     def _expression_needs_operand(self):
         return (not self._expr_finished_anonymous
