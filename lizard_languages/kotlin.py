@@ -70,7 +70,15 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
 
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
+        context.kotlin_expression_bodies = []
         self.parallel_states = [KotlinStates(context)]
+
+    def preprocess(self, tokens):
+        bodies = self.context.kotlin_expression_bodies
+        for token in super().preprocess(tokens):
+            if bodies:
+                bodies[-1].finish_expression_before(token)
+            yield token
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):

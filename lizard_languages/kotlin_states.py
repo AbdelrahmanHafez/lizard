@@ -133,6 +133,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _expect_function_impl(self, token):
         if token == '=':
             self._expr_nesting = 0
+            self.context.kotlin_expression_bodies.append(self)
             self._state = self._expression_body
         elif token == '{':
             self.next(self._function_impl, token)
@@ -219,13 +220,24 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return (self.context.newline or self.last_token == ';'
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
+    def finish_expression_before(self, token):
+        # A following declaration or enclosing brace belongs to the outer scope.
+        if self._state == self._expression_body and not self._expr_nesting and (
+                token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)):
+            self._finish_expression_body()
+
     def _end_expression_body(self, token):
-        self.context.end_of_function()
+        self._finish_expression_body()
         self.next(self._state_global, token)
+
+    def _finish_expression_body(self):
+        self.context.kotlin_expression_bodies.pop()
+        self.context.end_of_function()
+        self._state = self._state_global
 
     def statemachine_before_return(self):
         if self._state == self._expression_body:
-            self.context.end_of_function()
+            self._finish_expression_body()
 
     def _function_name(self, token):
         if token == "<":
