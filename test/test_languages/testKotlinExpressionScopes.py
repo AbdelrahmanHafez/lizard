@@ -33,3 +33,32 @@ fun select(flag: Boolean): () -> Int =
 
         self.assertEqual([('', 3, 3, 1), ('', 5, 5, 1), ('select', 1, 6, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_following_lambda_stays_outside_completed_local_function(self):
+        source = '''\
+fun select(flag: Boolean, value: Any): () -> Int = run {{
+    fun read() = {expression}
+    {{ if (flag) 1 else 0 }}
+}}
+        '''
+
+        for expression in ('value as List<String?>', 'value as (() -> Int)', '4'):
+            with self.subTest(expression=expression):
+                result = get_kotlin_function_list(source.format(expression=expression))
+
+                self.assertEqual([('read', 2, 2, 1), ('select', 1, 4, 2)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_trailing_lambda_stays_in_local_generic_call(self):
+        source = '''\
+fun select(flag: Boolean): Int = run {
+    fun read() = run<Int>
+        { if (flag) 1 else 0 }
+    read()
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('read', 2, 3, 2), ('select', 1, 5, 1)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
