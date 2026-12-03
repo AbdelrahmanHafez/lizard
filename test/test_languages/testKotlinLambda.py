@@ -199,3 +199,31 @@ var handler: () -> Int
 
         self.assertEqual([('set', 1, 1), ('', 5, 6), ('get', 5, 6), ('set', 7, 7)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_returned_anonymous_function_keeps_set_call_in_if_branch(self):
+        source = '''\
+private fun set(value: Int) = value
+val handler: (Boolean) -> Int
+    get() = fun(flag: Boolean) = if (flag)
+        set(1)
+    else 0
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('set', 1, 1, 1), ('', 3, 5, 2), ('get', 3, 5, 1)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_anonymous_function_keeps_set_as_cast_type(self):
+        source = '''\
+class set(val value: Int)
+private val item: Any = set(1)
+val handler: () -> set
+    get() = fun() = item as
+        set
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 4, 5), ('get', 4, 5)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
