@@ -30,6 +30,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         'const', 'suspend', 'inline', 'operator', 'infix', 'tailrec', 'expect',
         'actual', 'context', 'import', 'package',
     } | _ACCESSORS | _ACCESSOR_MODIFIERS
+    _GLOBAL_TOKENS = _ACCESSORS | frozenset((
+        '', None, FUNC_KEYWORD, '{', '}', 'class', 'object', '->', 'val', 'var', ',', 'interface', '[', 'when',
+    ))
     _HEADER_OPERATORS = {':', 'where', '.', '->', ',', '<', '(', '&', 'suspend'}
     _EXPRESSION_DECLARATION_PREFIXES = _DECLARATION_STARTS - _EXPRESSION_BODY_ENDERS - _ACCESSORS
 
@@ -47,6 +50,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._start_header()
 
     def _state_global(self, token):
+        if token not in self._GLOBAL_TOKENS and token not in self.SPECIAL_FUNCTIONS:
+            return
         if (token in self._ACCESSORS and self.last_token not in self._BEFORE_ACCESSOR_IDENTIFIER
                 and self.context.current_function is self._accessor_declaration_scope):
             self._start_header()
@@ -68,10 +73,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self.next(self._annotation_group, token)
         elif token == 'when':
             self._start_when(self._state_global)
-        else:
-            if token == self.FUNC_KEYWORD:
-                self._start_header()
-                self._accessor_name = None
+        elif token == self.FUNC_KEYWORD:
+            self._start_header()
+            self._accessor_name = None
+            super(KotlinStates, self)._state_global(token)
+        elif token == self.TYPE_KEYWORD or token in '{}' or token in self.SPECIAL_FUNCTIONS:
             super(KotlinStates, self)._state_global(token)
 
     @CodeStateMachine.read_inside_brackets_then("[]", "_state_global")

@@ -85,19 +85,20 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         statement_ends = self._statement_ends
         tokens = super().preprocess(tokens)
         for index, token in enumerate(tokens):
-            ended = False
-            while bodies:
-                body = bodies[-1]
-                body.finish_expression_before(tokens, index)
-                if bodies and bodies[-1] is body:
-                    break
-                ended = True
-            # A callback can end before the enclosing expression does.
-            if ended and statement_ends is not None and token not in ('}', ')', ']', ';', ',', 'else', '->'):
-                statement_ends.before_token = True
-                yield token
-                statement_ends.before_token = False
-                continue
+            if bodies:
+                ended = False
+                while bodies:
+                    body = bodies[-1]
+                    body.finish_expression_before(tokens, index)
+                    if bodies and bodies[-1] is body:
+                        break
+                    ended = True
+                # A callback can end before the enclosing expression does.
+                if ended and statement_ends is not None and token not in ('}', ')', ']', ';', ',', 'else', '->'):
+                    statement_ends.before_token = True
+                    yield token
+                    statement_ends.before_token = False
+                    continue
             yield token
 
     def implied_semicolons(self, tokens):
