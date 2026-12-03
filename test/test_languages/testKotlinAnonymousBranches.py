@@ -233,7 +233,8 @@ fun select(flag: Boolean, value: Any): Int = run {{
         '''
         casts = ('as @Mark() (String)', 'as @Mark() () -> Int', 'as? @Mark() (() -> Int)?',
                  'as @Mark() () -> () -> Int', 'as @Mark() String.() -> Int',
-                 'as @Mark() suspend () -> Int', 'as @Mark() () -> List<Int>')
+                 'as @Mark() suspend () -> Int', 'as @Mark() () -> List<Int>',
+                 'as @Mark() () -> @Mark() Int', 'as @Mark() (count: Int) -> @Mark() () -> Int')
         for cast in casts:
             with self.subTest(cast=cast):
                 result = get_kotlin_function_list(source.format(cast=cast))

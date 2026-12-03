@@ -150,6 +150,24 @@ fun after() { }
         extension = self.metrics("fun <T> Map<T, List<T>>.sumOver" + body)
         self.assertEqual(plain, extension)
 
+    def test_comparisons_after_nullable_cast_keep_the_rhs_branch(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE)
+annotation class Mark(val value: Int)
+fun select(flag: Boolean, value: Any, minimum: Int): Boolean = run {{
+    fun local() = value as @Mark(1) {target} < minimum >
+        if (flag) false else true
+    local()
+}}
+operator fun ({target}).compareTo(other: Int): Int = ({operand} ?: 0).compareTo(other)
+        '''
+        for target, operand in (('Int?', 'this'), ('() -> Int?', 'this()')):
+            with self.subTest(target=target):
+                result = get_kotlin_function_list(source.format(target=target, operand=operand))
+
+                self.assertEqual([('local', 4, 5, 2), ('select', 3, 7, 1)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[:2]])
+
     @staticmethod
     def metrics(code):
         extensions = get_extensions([NestDepth(), NestStruct(), Cognitive()])
