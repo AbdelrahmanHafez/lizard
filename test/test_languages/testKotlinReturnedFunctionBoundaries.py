@@ -44,3 +44,24 @@ while (false) else Unit
 
         self.assertEqual([('', 4, 3), ('factory', 4, 1)],
                          [(f.name, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_returned_value_keeps_annotated_calls_inside_loops(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark
+fun set(value: Int) {{ println(value) }}
+var callback: () -> Unit = {{}}
+    get() = fun() = if (true) {loop_start}
+        @Mark set(4)
+    {loop_end} else Unit
+    set(value) {{ field = value }}
+        '''
+
+        for loop_start, loop_end in [('while (false)', ''), ('do', 'while (false)')]:
+            with self.subTest(loop=loop_start):
+                result = get_kotlin_function_list(source.format(loop_start=loop_start, loop_end=loop_end))
+
+                self.assertEqual([('', 6, 8, 3), ('get', 6, 8, 1), ('set', 9, 9, 1)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                                  for f in result if f.start_line >= 6])
