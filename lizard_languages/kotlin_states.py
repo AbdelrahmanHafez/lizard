@@ -348,6 +348,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         if (self._in_when_cases and not self.context.current_function.name
                 and _starts_line(tokens, index) and not self._expression_needs_operand()
+                and not self._starts_control_body(tokens, index)
                 and _starts_when_arm(tokens, index, self._EXPRESSION_CONTINUES)):
             self._finish_expression_body()
             return
@@ -550,24 +551,32 @@ def _starts_line(tokens, index):
 
 def _starts_when_arm(tokens, index, continues_after):
     first = tokens[index]
-    if first in _CONTINUES_AT_LINE_START:
+    if first in _CONTINUES_AT_LINE_START or first == '{' and _follows_call(tokens, index):
         return False
     if first == 'else':
         arrow = _next_significant(tokens, index + 1)
         return arrow is not None and tokens[arrow] == '->'
     closing = {'(': ')', '[': ']', '{': '}'}
     cursor = index
+    open_ifs = 0
     while cursor < len(tokens):
         token = tokens[cursor]
         if token == '->':
-            return cursor > index
+            return cursor > index and not open_ifs
+        if token == 'if':
+            open_ifs += 1
+        elif token == 'else':
+            following = _next_significant(tokens, cursor + 1)
+            if not open_ifs or following is None or tokens[following] == '->':
+                return False
+            open_ifs -= 1
         if token in (')', ']', '}', ';'):
             return False
         if token == '\n':
             previous = _previous_code(tokens, cursor, line_breaks=True)
             if previous < index:
                 return False
-            if tokens[previous] not in continues_after:
+            if not open_ifs and tokens[previous] not in continues_after:
                 following = _next_significant(tokens, cursor + 1)
                 if following is None:
                     return False
@@ -582,6 +591,18 @@ def _starts_when_arm(tokens, index, continues_after):
             cursor = end
         cursor += 1
     return False
+
+
+def _follows_call(tokens, index):
+    end = _previous_code(tokens, index, line_breaks=True)
+    if end < 0 or tokens[end] != ')':
+        return False
+    name = _before_type_arguments(tokens, _before_group(tokens, end, '(', ')'))
+    if name < 0:
+        return False
+    token = tokens[name]
+    return (token in (')', ']') or is_identifier(token)
+            and token not in _NON_TYPE_NAMES and token not in ('for', 'while', 'catch'))
 
 
 def _control_before_body(tokens, index):
