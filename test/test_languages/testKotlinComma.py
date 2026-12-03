@@ -180,6 +180,7 @@ fun genericCast(n: Int, flag: Boolean) = Pair(
     def test_comparison_after_qualified_generic_cast_ends_before_comma(self):
         source = '''\
 @Target(AnnotationTarget.TYPE) annotation class Mark<T>
+@Target(AnnotationTarget.TYPE) annotation class Guard(val enabled: Boolean)
 class Outer<T> {
     inner class Inner<U>(val value: Int)
 }
@@ -196,6 +197,8 @@ fun qualifiedCast(n: Int, flag: Boolean) = Pair(
             'Outer<Int>.Inner<String>',
             'Outer<Int>.Inner<String>?',
             '@Mark<Int>() Outer<Int>.Inner<String>?',
+            'Outer<@Guard(1 > 0) Int>.Inner<String>?',
+            'Outer<@Guard((1 < 2)) Int>.Inner<String>?',
         )
 
         for cast_type in cast_types:
@@ -203,6 +206,6 @@ fun qualifiedCast(n: Int, flag: Boolean) = Pair(
                 result = get_kotlin_function_list(source.replace('CAST_TYPE', cast_type))
 
                 self.assertEqual(
-                    [('', 10, 10, 1), ('qualifiedCast', 9, 12, 2)],
+                    [('', 11, 11, 1), ('qualifiedCast', 10, 13, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
                 )
