@@ -511,7 +511,8 @@ def _before_type_arguments(tokens, index):
 def _before_qualified_name(tokens, index):
     before = _previous_code(tokens, index, line_breaks=True)
     while before > 0 and tokens[before] == '.':
-        index = _previous_code(tokens, before, line_breaks=True)
+        qualifier_end = _previous_code(tokens, before, line_breaks=True)
+        index = _before_type_arguments(tokens, qualifier_end)
         before = _previous_code(tokens, index, line_breaks=True)
     return before
 
