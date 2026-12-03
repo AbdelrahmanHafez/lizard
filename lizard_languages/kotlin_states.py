@@ -512,6 +512,8 @@ def _before_group(tokens, end, opening, closing):
 
 def _after_type_annotation(tokens, index):
     name = _next_significant(tokens, index + 1)
+    if name is not None and tokens[name] == '[':
+        return _after_group(tokens, name, '[', ']')
     while name is not None and is_identifier(tokens[name]):
         index = _next_significant(tokens, name + 1)
         if index is None or tokens[index] != '.':
@@ -519,16 +521,25 @@ def _after_type_annotation(tokens, index):
         name = _next_significant(tokens, index + 1)
     else:
         return None
-    if index is None or tokens[index] != '(':
-        return index
+    if index is not None:
+        if tokens[index] == '<':
+            index = _after_group(tokens, index, '<', '>')
+        elif is_grouped_type_argument_token(tokens[index]):
+            index = _next_significant(tokens, index + 1)
+    if index is not None and tokens[index] == '(':
+        return _after_group(tokens, index, '(', ')')
+    return index
+
+
+def _after_group(tokens, start, opening, closing):
     depth = 1
-    for part in range(index + 1, len(tokens)):
-        if tokens[part] == '(':
+    for index in range(start + 1, len(tokens)):
+        if tokens[index] == opening:
             depth += 1
-        elif tokens[part] == ')':
+        elif tokens[index] == closing:
             depth -= 1
             if not depth:
-                return _next_significant(tokens, part + 1)
+                return _next_significant(tokens, index + 1)
     return None
 
 
