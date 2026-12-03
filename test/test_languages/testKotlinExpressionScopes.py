@@ -1,5 +1,6 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
 from .kotlin_helpers import get_kotlin_function_list
 
 
@@ -165,3 +166,17 @@ open class Counter(private val value: Int?) {
 
         self.assertEqual([('get', 2, 2), ('twice', 3, 3), ('empty', 5, 5)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_expression_body_does_not_carry_depth_into_next_function(self):
+        source = '''\
+fun first(flag: Boolean) = if (flag) 1 else 2
+fun second(flag: Boolean) = if (flag) 3 else 4
+fun third(flag: Boolean) = if (flag) 5 else 6
+        '''
+
+        for extensions in (['NS', 'ND'], ['ND', 'NS']):
+            with self.subTest(extensions=extensions):
+                result = FileAnalyzer(get_extensions(extensions)).analyze_source_code('scopes.kt', source)
+
+                self.assertEqual([('first', 1, 1), ('second', 1, 1), ('third', 1, 1)],
+                                 [(f.name, f.max_nested_structures, f.max_nesting_depth) for f in result.function_list])
