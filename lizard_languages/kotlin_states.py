@@ -518,22 +518,8 @@ def _before_qualified_name(tokens, index):
 
 
 def _before_group(tokens, end, opening, closing):
-    depth = 1
-    index = end - 1
-    while index >= 0:
-        token = tokens[index]
-        if closing == '>' and token == ')':
-            # Annotation arguments can compare values inside a type argument list.
-            index = _before_group(tokens, index, '(', ')')
-            continue
-        if token == closing:
-            depth += 1
-        elif token == opening:
-            depth -= 1
-            if not depth:
-                return _previous_code(tokens, index, line_breaks=True)
-        index -= 1
-    return -1
+    start = _matching_delimiter(tokens, end, closing, opening, -1)
+    return _previous_code(tokens, start, line_breaks=True) if start is not None else -1
 
 
 def _after_type_annotation(tokens, index):
@@ -558,14 +544,29 @@ def _after_type_annotation(tokens, index):
 
 
 def _after_group(tokens, start, opening, closing):
+    end = _matching_delimiter(tokens, start, opening, closing, 1)
+    return _next_significant(tokens, end + 1) if end is not None else None
+
+
+def _matching_delimiter(tokens, start, near, far, step):
     depth = 1
-    for index in range(start + 1, len(tokens)):
-        if tokens[index] == opening:
+    index = start + step
+    angle_group = near in ('<', '>')
+    entry_paren, exit_paren = ('(', ')') if step > 0 else (')', '(')
+    while 0 <= index < len(tokens):
+        token = tokens[index]
+        if angle_group and token == entry_paren:
+            # Annotation arguments can compare values inside a type argument list.
+            index = _matching_delimiter(tokens, index, entry_paren, exit_paren, step)
+            if index is None:
+                return None
+        elif token == near:
             depth += 1
-        elif tokens[index] == closing:
+        elif token == far:
             depth -= 1
             if not depth:
-                return _next_significant(tokens, index + 1)
+                return index
+        index += step
     return None
 
 
