@@ -227,11 +227,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         after_operand = (self._expr_closed_type or self._expr_postfix_assertion
                          or self._is_expression_name(previous) or previous in (')', ']', '}')
                          or previous[:1].isdigit() or previous.startswith(('"', "'")))
-        self._expr_infix = (not self._expr_infix and not self._expr_needs_branch
-                            and self._is_expression_name(token) and after_operand)
         self._expr_postfix_assertion = token == '!' and self._expr_bang_after_operand
         self._expr_bang_after_operand = (token == '!' and after_operand and previous != '!'
-                                         and not self._expr_needs_branch)
+                                         and not (self._expr_infix or self._expr_needs_branch))
+        self._expr_infix = (not self._expr_infix and not self._expr_needs_branch
+                            and self._is_expression_name(token) and after_operand)
         self._track_expression_type(token, previous)
         self._expr_needs_branch = False
         self._expr_if_condition = token == '(' and previous == 'if'
@@ -251,7 +251,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             if not self._expr_type_depth:
                 self._expr_closed_type = True
                 self._expr_type_depth = None
-        elif not self._expr_type_depth and token not in ('.', '?') and previous not in ('as', 'as?', 'is', '.'):
+        elif self._expr_type_depth:
+            if token not in self._TYPE_PUNCTUATION and token != 'in' and not self._is_expression_name(token):
+                self._expr_type_depth = None
+        elif token == '(' or (token not in ('.', '?') and previous not in ('as', 'as?', 'is', '.')):
             self._expr_type_depth = None
 
     def _is_expression_name(self, token):
