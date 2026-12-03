@@ -226,7 +226,13 @@ fun annotatedCast(n: Int, flag: Boolean) = Pair(
 )
         '''
 
-        for annotation in ('@Mark() @Label(("limit"))', '@[Mark Label("limit")]', '@Generic<List<String>>()'):
+        annotations = (
+            '@Mark() @Label(("limit"))',
+            '@[Mark Label("limit")]',
+            '@Generic<List<String>>()',
+            '@Generic<String?>()',
+        )
+        for annotation in annotations:
             with self.subTest(annotation=annotation):
                 result = get_kotlin_function_list(source.replace('TYPE_ANNOTATION', annotation))
 
