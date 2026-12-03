@@ -92,9 +92,10 @@ fun after() { }
 
     def test_callbacks_keep_type_commas_and_return_closing_delimiters(self):
         result = get_kotlin_function_list('''\
+@Target(AnnotationTarget.TYPE) private annotation class Marker
 fun handlers(value: Any, flag: Boolean) = Triple(
     fun() = emptyMap<String,
-        Map<Int, (Int, Int) -> Int>>(),
+        Map<Int, @Marker (Int, Int) -> Int>>(),
     (fun() = value as Map<String, (Int) -> Int>),
     if (flag) 1 else 0,
 )
@@ -104,7 +105,7 @@ fun after() { }
         ''')
 
         self.assertEqual(
-            [('', 2, 3, 1), ('', 4, 4, 1), ('handlers', 1, 6, 2),
-             ('', 8, 8, 1), ('lookup', 7, 8, 1), ('after', 9, 9, 1)],
+            [('', 3, 4, 1), ('', 5, 5, 1), ('handlers', 2, 7, 2),
+             ('', 9, 9, 1), ('lookup', 8, 9, 1), ('after', 10, 10, 1)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
         )
