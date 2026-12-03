@@ -316,7 +316,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _starts_declaration_after_anonymous(self, tokens, index):
         parent = self._direct_expression_parent()
-        if (not (parent or self._has_direct_anonymous) or self.last_token in ('=', '.', '::')
+        if (not (parent or self._has_direct_anonymous) or self._expression_needs_operand()
                 or not _starts_line(tokens, index)):
             return False
         following = index
@@ -346,11 +346,14 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
-        incomplete = (self.last_token in self._EXPRESSION_CONTINUES
-                      and not (self._expr_closed_type or self._expr_postfix_assertion))
         local_expression = function.defined_in_function and (function.name or self._direct_expression_parent())
         return ((local_expression or self._has_direct_anonymous)
-                and not (self._expr_needs_branch or self._expr_infix or self._expr_annotated or incomplete))
+                and not (self._expr_annotated or self._expression_needs_operand()))
+
+    def _expression_needs_operand(self):
+        return (self._expr_needs_branch or self._expr_infix
+                or self.last_token in self._EXPRESSION_CONTINUES
+                and not (self._expr_closed_type or self._expr_postfix_assertion))
 
     def _end_expression_body(self, token):
         self._finish_expression_body()
