@@ -234,11 +234,12 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self._expr_object_headers = []
             self._expr_object_headers.append(self._expr_nesting)
             return
-        if (token == '{' and self._expr_object_headers
-                and self._expr_object_headers[-1] == self._expr_nesting):
-            self._expr_object_headers.pop()
-            self._start_local_class_body()
-            return
+        if token == '{' and self._at_object_body_depth():
+            if self._expr_body_operand != token:
+                self._expr_object_headers.pop()
+                self._start_local_class_body()
+                return
+            self._expr_body_operand = None
         if token in '{([':
             self._expr_nesting += 1
             return
@@ -252,6 +253,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         if self._expr_nesting == 0 and self._is_expression_body_ender(token):
             self._end_expression_body(token)
+
+    def _at_object_body_depth(self):
+        return self._expr_object_headers and self._expr_object_headers[-1] == self._expr_nesting
 
     def _starts_nested_function(self, token):
         return token == 'fun' and (self.last_token == '='
@@ -319,9 +323,14 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
     def finish_expression_before(self, tokens, index):
-        if self._state != self._expression_body or self._expr_nesting:
+        if self._state != self._expression_body:
             return
         token = tokens[index]
+        if token == '{' and self._at_object_body_depth() and self._starts_control_body(tokens, index):
+            # A delegated control expression can open a block before the object body.
+            self._expr_body_operand = token
+        if self._expr_nesting:
+            return
         if token == ';':
             if not _continues_if_after_semicolon(tokens, index):
                 self._finish_expression_body()
@@ -358,10 +367,17 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return False
         following = index
         while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
-            if tokens[following] == '@':
+            prefix = tokens[following]
+            if prefix == '@':
                 following = _after_annotation(tokens, following)
             else:
                 following = _next_significant(tokens, following + 1)
+                if following is not None:
+                    part = tokens[following]
+                    if prefix == 'init' and local_class_member and part == '{':
+                        return True
+                    if prefix == 'object' and is_identifier(part):
+                        return True
         if following is None:
             return False
         token = tokens[following]
@@ -515,11 +531,11 @@ def _control_before_body(tokens, index):
     end = _previous_code(tokens, index, line_breaks=True)
     # Annotations prefix the body and can occupy a separate line.
     while end >= 0:
-        if tokens[end] in ('do', 'else'):
+        if tokens[end] in ('do', 'else', 'try', 'finally'):
             return end
         if tokens[end] == ')':
             header = _before_group(tokens, end, '(', ')')
-            if header >= 0 and tokens[header] in ('for', 'if', 'while'):
+            if header >= 0 and tokens[header] in ('for', 'if', 'while', 'catch'):
                 return header
         if tokens[end] == '@' and end > 0 and is_identifier(tokens[end - 1]):
             end = _previous_code(tokens, end - 1, line_breaks=True)
