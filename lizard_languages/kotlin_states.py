@@ -504,6 +504,9 @@ def _control_before_body(tokens, index):
             header = _before_group(tokens, end, '(', ')')
             if header >= 0 and tokens[header] in ('for', 'if', 'while'):
                 return header
+        if tokens[end] == '@' and end > 0 and is_identifier(tokens[end - 1]):
+            end = _previous_code(tokens, end - 1, line_breaks=True)
+            continue
         annotation = _type_annotation_prefix(tokens, end)
         if annotation < 0 or tokens[annotation] != '@':
             break
