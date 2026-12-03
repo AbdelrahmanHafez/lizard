@@ -143,6 +143,34 @@ fun fallback(): String {
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
         )
 
+    def test_expression_bodies_end_before_the_next_declaration(self):
+        result = get_kotlin_function_list('''\
+class Call {
+    fun receive(input: CharSequence): String = input.toString()
+    var limit: Int = 0
+}
+
+fun Call.tryReceive(type: CharSequence): String? = try {
+    receive(type)
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+var Call.visibleLimit: Int
+    get() { return limit }
+    set(value) { limit = value }
+
+fun after() { }
+        ''')
+
+        rows = [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result]
+
+        self.assertEqual(
+            [('receive', 2, 2, 1), ('tryReceive', 6, 10, 2),
+             ('get', 13, 13, 1), ('set', 14, 14, 1), ('after', 16, 16, 1)],
+            rows,
+        )
+
     def test_generic_function(self):
         result = get_kotlin_function_list('''
             fun <T> f() {}
