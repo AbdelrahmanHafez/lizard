@@ -209,8 +209,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._state = self._when_cases
 
     def _expression_body(self, token):
-        if (token == 'fun' and self._expr_nesting
-                and self.last_token in ('(', '[', ',', '=')):
+        if self._starts_nested_function(token):
             self.sub_state(KotlinStates(self.context, expression_parent=self), token=token)
             return
         if not self._expr_nesting:
@@ -231,6 +230,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         if self._expr_nesting == 0 and self._is_expression_body_ender(token):
             self._end_expression_body(token)
+
+    def _starts_nested_function(self, token):
+        return token == 'fun' and (self.last_token == '='
+                                   or self._expr_nesting and self.last_token in ('(', '[', ','))
 
     def _track_expression_tail(self, token):
         previous = self.last_token
@@ -277,7 +280,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return self._starts_sibling_accessor(token)
         if token == 'class' and self.last_token == '::':
             return False
-        return token in self._EXPRESSION_BODY_ENDERS
+        return token in self._EXPRESSION_BODY_ENDERS and not self._starts_nested_function(token)
 
     def _starts_sibling_accessor(self, token):
         if self._accessor_name is None or token == self._accessor_name:
@@ -329,12 +332,15 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _finish_expression_body(self):
         self.context.kotlin_expression_bodies.pop()
-        self.context.end_of_function()
+        self._end_expression_function()
         self._state = self._state_global
         if self._expression_parent is not None:
             self._expression_parent.next(self._expression_parent.saved_state)
 
     def statemachine_before_return(self):
+        nested = self._state
+        if isinstance(nested, KotlinStates) and nested._expression_parent is self:
+            nested.statemachine_before_return()
         if self._state == self._expression_body:
             self._finish_expression_body()
 
@@ -358,8 +364,15 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self.sub_state(self.statemachine_clone(), self._finish_braced_callback)
 
     def _finish_braced_callback(self):
-        self.context.end_of_function()
+        self._end_expression_function()
         self.statemachine_return()
+
+    def _end_expression_function(self):
+        function = self.context.current_function
+        self.context.end_of_function()
+        if self._expression_parent is not None:
+            enclosing = self.context.current_function
+            enclosing.end_line = max(enclosing.end_line, function.end_line)
 
     def _receiver_annotation(self, _):
         self._state = self._function_name
