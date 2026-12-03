@@ -292,8 +292,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         token = tokens[index]
         if token == ';':
-            following = _next_significant(tokens, index + 1)
-            if following is None or tokens[following] != 'else':
+            if not _continues_if_after_semicolon(tokens, index):
                 self._finish_expression_body()
             return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
@@ -402,6 +401,14 @@ _NON_TYPE_NAMES = {
     'true', 'false', 'null', 'this', 'super', 'as', 'is',
     'val', 'var', 'fun', 'object', 'class', 'interface',
 }
+
+
+def _continues_if_after_semicolon(tokens, index):
+    following = _next_significant(tokens, index + 1)
+    if following is None or tokens[following] != 'else':
+        return False
+    body = _next_significant(tokens, following + 1)
+    return body is not None and tokens[body] != '->'
 
 
 def _find_type_argument_end(tokens, comma, angles):
