@@ -390,7 +390,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 _TYPE_OPERATORS = {'as', 'as?', 'is'}
 _TYPE_MODIFIERS = {'in', 'out', 'suspend', 'context'}
 _TYPE_GROUP_PREFIXES = {'<', ',', '(', '->', ':', '.', '&'} | _TYPE_MODIFIERS
-_TYPE_SYNTAX = {'.', ',', '?', '*', ':', '->', '&'}
+_NULLABLE_MARKERS = {'?', '??'}
+_TYPE_SYNTAX = {'.', ',', '*', ':', '->', '&'} | _NULLABLE_MARKERS
 _NON_TYPE_NAMES = {
     'if', 'else', 'when', 'try', 'catch', 'finally', 'return', 'throw',
     'true', 'false', 'null', 'this', 'super', 'as', 'is',
@@ -449,14 +450,8 @@ def _find_type_argument_end(tokens, comma, angles):
 
 def _has_type_argument_suffix(tokens, closing, opening):
     name = _previous_code(tokens, opening, line_breaks=True)
-    # After `value as @Mark() (T)?`, '<' compares values.
-    type_end = name
-    while type_end >= 0 and tokens[type_end] in ('?', '??'):
-        type_end = _previous_code(tokens, type_end, line_breaks=True)
-    if type_end >= 0 and tokens[type_end] == ')':
-        before = _before_group(tokens, type_end, '(', ')')
-        if _follows_type_operator(tokens, before):
-            return False
+    if _follows_type_operator(tokens, _before_completed_cast_type(tokens, name)):
+        return False
     suffix = _next_significant(tokens, closing + 1)
     if suffix is not None and (
             tokens[suffix] in ('(', '{', '.', '?', '::', '@')
@@ -464,6 +459,21 @@ def _has_type_argument_suffix(tokens, closing, opening):
         return True
     # A cast or type check can end with the type, `value as Map<K, V>`.
     return _follows_type_operator(tokens, _before_qualified_name(tokens, name))
+
+
+def _before_completed_cast_type(tokens, end):
+    # '<' after a grouped, generic or nullable cast type compares values.
+    index = end
+    while index >= 0 and tokens[index] in _NULLABLE_MARKERS:
+        index = _previous_code(tokens, index, line_breaks=True)
+    if index < 0:
+        return -1
+    if tokens[index] == ')':
+        return _before_group(tokens, index, '(', ')')
+    name = _before_type_arguments(tokens, index)
+    if name >= 0 and _is_type_name(tokens[name]) and (name != end or tokens[name].endswith('?')):
+        return _before_qualified_name(tokens, name)
+    return -1
 
 
 def _follows_type_operator(tokens, index):
@@ -483,14 +493,19 @@ def _type_annotation_prefix(tokens, index):
         return _before_group(tokens, index, '[', ']')
     if tokens[index] == ')':
         index = _before_group(tokens, index, '(', ')')
-    if index >= 0:
-        if tokens[index] == '>':
-            index = _before_group(tokens, index, '<', '>')
-        elif is_grouped_type_argument_token(tokens[index]):
-            index = _previous_code(tokens, index, line_breaks=True)
+    index = _before_type_arguments(tokens, index)
     if index >= 0 and is_identifier(tokens[index]):
         return _before_qualified_name(tokens, index)
     return -1
+
+
+def _before_type_arguments(tokens, index):
+    if index >= 0:
+        if tokens[index] == '>':
+            return _before_group(tokens, index, '<', '>')
+        if is_grouped_type_argument_token(tokens[index]):
+            return _previous_code(tokens, index, line_breaks=True)
+    return index
 
 
 def _before_qualified_name(tokens, index):
