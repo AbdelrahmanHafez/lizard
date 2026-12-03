@@ -3,6 +3,7 @@
 from .code_reader import CodeStateMachine, _previous_code
 from .golike import GoLikeStates
 from .swift import _next_significant, is_identifier
+from .token_pattern import is_grouped_type_argument_token
 
 
 class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
@@ -479,8 +480,11 @@ def _type_annotation_prefix(tokens, index):
         return _before_group(tokens, index, '[', ']')
     if tokens[index] == ')':
         index = _before_group(tokens, index, '(', ')')
-    if index >= 0 and tokens[index] == '>':
-        index = _before_group(tokens, index, '<', '>')
+    if index >= 0:
+        if tokens[index] == '>':
+            index = _before_group(tokens, index, '<', '>')
+        elif is_grouped_type_argument_token(tokens[index]):
+            index = _previous_code(tokens, index, line_breaks=True)
     if index >= 0 and is_identifier(tokens[index]):
         return _before_qualified_name(tokens, index)
     return -1
