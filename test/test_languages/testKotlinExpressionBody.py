@@ -212,3 +212,22 @@ fun castComparison(n: Int, flag: Boolean) = Pair(
             [('', 4, 4, 1), ('castComparison', 3, 6, 2)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
         )
+
+    def test_callback_comparison_after_annotated_cast_ends_before_comma(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE) annotation class Mark
+@Target(AnnotationTarget.TYPE) annotation class Label(val name: String)
+private const val boundary = 8
+
+fun annotatedCast(n: Int, flag: Boolean) = Pair(
+    fun(value: Any) = value as @Mark() @Label(("limit")) (Int) < boundary,
+    n > (if (flag) 1 else 2),
+)
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('', 6, 6, 1), ('annotatedCast', 5, 8, 2)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
