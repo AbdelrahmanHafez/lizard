@@ -236,7 +236,8 @@ fun <T> select(flag: Boolean, value: Any): Int = run {{
                  'as @Mark() suspend () -> Int', 'as @Mark() () -> List<Int>',
                  'as @Mark() () -> @Mark() Int', 'as @Mark() (count: Int) -> @Mark() () -> Int',
                  'as () -> suspend @Mark() () -> Int', 'as () -> @Mark() suspend () -> Int',
-                 'as @Mark() () -> T & Any', 'as @Mark() () -> @Mark() T & @Mark() Any')
+                 'as @Mark() () -> T & Any', 'as @Mark() () -> @Mark() T & @Mark() Any',
+                 'as @Mark() () -> T & (Any)', 'as @Mark() () -> T & ((@Mark() kotlin.Any))')
         for cast in casts:
             with self.subTest(cast=cast):
                 result = get_kotlin_function_list(source.format(cast=cast))
