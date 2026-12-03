@@ -519,13 +519,20 @@ def _before_qualified_name(tokens, index):
 
 def _before_group(tokens, end, opening, closing):
     depth = 1
-    for index in range(end - 1, -1, -1):
-        if tokens[index] == closing:
+    index = end - 1
+    while index >= 0:
+        token = tokens[index]
+        if closing == '>' and token == ')':
+            # Annotation arguments can compare values inside a type argument list.
+            index = _before_group(tokens, index, '(', ')')
+            continue
+        if token == closing:
             depth += 1
-        elif tokens[index] == opening:
+        elif token == opening:
             depth -= 1
             if not depth:
                 return _previous_code(tokens, index, line_breaks=True)
+        index -= 1
     return -1
 
 
