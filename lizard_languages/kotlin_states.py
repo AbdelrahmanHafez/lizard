@@ -449,8 +449,10 @@ def _find_type_argument_end(tokens, comma, angles):
 def _has_type_argument_suffix(tokens, closing, opening):
     name = _previous_code(tokens, opening, line_breaks=True)
     # After `value as @Mark() (T)`, '<' compares values.
-    if name >= 0 and tokens[name] == ')' and _follows_type_operator(tokens, _before_parentheses(tokens, name)):
-        return False
+    if name >= 0 and tokens[name] == ')':
+        before = _before_group(tokens, name, '(', ')')
+        if _follows_type_operator(tokens, before):
+            return False
     suffix = _next_significant(tokens, closing + 1)
     if suffix is not None and (
             tokens[suffix] in ('(', '{', '.', '?', '::', '@')
@@ -464,15 +466,24 @@ def _follows_type_operator(tokens, index):
     while index >= 0:
         if tokens[index] in _TYPE_OPERATORS:
             return True
-        # A type annotation can have a qualified name and arguments.
-        name = _before_parentheses(tokens, index) if tokens[index] == ')' else index
-        if name < 0 or not is_identifier(tokens[name]):
-            return False
-        annotation = _before_qualified_name(tokens, name)
+        annotation = _type_annotation_prefix(tokens, index)
         if annotation < 0 or tokens[annotation] != '@':
             return False
         index = _previous_code(tokens, annotation, line_breaks=True)
     return False
+
+
+def _type_annotation_prefix(tokens, index):
+    # `@[A B]` groups annotations. A single annotation can have both kinds of arguments.
+    if tokens[index] == ']':
+        return _before_group(tokens, index, '[', ']')
+    if tokens[index] == ')':
+        index = _before_group(tokens, index, '(', ')')
+    if index >= 0 and tokens[index] == '>':
+        index = _before_group(tokens, index, '<', '>')
+    if index >= 0 and is_identifier(tokens[index]):
+        return _before_qualified_name(tokens, index)
+    return -1
 
 
 def _before_qualified_name(tokens, index):
@@ -483,12 +494,12 @@ def _before_qualified_name(tokens, index):
     return before
 
 
-def _before_parentheses(tokens, closing):
+def _before_group(tokens, end, opening, closing):
     depth = 1
-    for index in range(closing - 1, -1, -1):
-        if tokens[index] == ')':
+    for index in range(end - 1, -1, -1):
+        if tokens[index] == closing:
             depth += 1
-        elif tokens[index] == '(':
+        elif tokens[index] == opening:
             depth -= 1
             if not depth:
                 return _previous_code(tokens, index, line_breaks=True)
