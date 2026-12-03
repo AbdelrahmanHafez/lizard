@@ -97,6 +97,8 @@ fun choose(simple: Value, other: Value, flag: Boolean): Value = object : Value b
 interface Value { fun value(): Int }
 fun wrap(make: () -> Value, backup: Value, flag: Boolean): Value = object : Value by try {
     make()
+} catch (error: IllegalArgumentException) {
+    backup
 } catch (error: RuntimeException) {
     backup
 } finally {
@@ -108,7 +110,7 @@ fun wrap(make: () -> Value, backup: Value, flag: Boolean): Value = object : Valu
 
         result = get_kotlin_function_list(source)
 
-        self.assertEqual([('value', 9, 9, 2), ('wrap', 2, 10, 2)],
+        self.assertEqual([('value', 11, 11, 2), ('wrap', 2, 12, 3)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
 
     def test_returned_object_ends_before_next_named_object(self):
@@ -125,4 +127,22 @@ private object Other {
         result = get_kotlin_function_list(source)
 
         self.assertEqual([('value', 3, 3, 2), ('factory', 2, 4, 1), ('value', 6, 6, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_delegate_names_do_not_take_the_object_body(self):
+        source = '''\
+interface Value { fun value(flag: Boolean): Int }
+private fun Value.catch(): Value = this
+fun viaCatch(value: Value): Value = object : Value by value.catch() {
+    override fun value(flag: Boolean) = if (flag) 2 else 1
+}
+fun viaFinally(finally: Value): Value = object : Value by finally {
+    override fun value(flag: Boolean) = if (flag) 4 else 3
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('catch', 2, 2, 1), ('value', 4, 4, 2), ('viaCatch', 3, 5, 1),
+                          ('value', 7, 7, 2), ('viaFinally', 6, 8, 1)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
