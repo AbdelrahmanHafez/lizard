@@ -291,11 +291,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if self._state != self._expression_body or self._expr_nesting:
             return
         token = tokens[index]
-        if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
+        if (token in ('}', ';') or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
                 or starts_branch and self._ends_local_expression_before_branch()):
             self._finish_expression_body()
         elif self._expr_angles is not None:
-            if (token in (')', ']', ';')
+            if (token in (')', ']')
                     or token == ',' and not self._callback_type_comma(tokens, index)):
                 self._finish_expression_body()
             elif token == '<':
