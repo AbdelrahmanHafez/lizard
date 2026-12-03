@@ -346,6 +346,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if token == 'else' and not self.context.current_function.name and not self._expr_open_ifs:
             self._finish_expression_body()
             return
+        if (self._in_when_cases and not self.context.current_function.name
+                and _starts_line(tokens, index) and not self._expression_needs_operand()
+                and _starts_when_arm(tokens, index)):
+            self._finish_expression_body()
+            return
         if token == ';':
             if not _continues_if_after_semicolon(tokens, index):
                 self._finish_expression_body()
@@ -540,6 +545,28 @@ _NON_TYPE_NAMES = {
 def _starts_line(tokens, index):
     previous = _previous_code(tokens, index, line_breaks=True)
     return any('\n' in token for token in tokens[previous + 1:index])
+
+
+def _starts_when_arm(tokens, index):
+    closing = {'(': ')', '[': ']', '{': '}'}
+    cursor = index
+    while cursor < len(tokens):
+        token = tokens[cursor]
+        if token == '->':
+            return cursor > index
+        if token in (')', ']', '}', ';'):
+            return False
+        if token == '\n':
+            previous = _previous_code(tokens, cursor, line_breaks=True)
+            if previous < index or tokens[previous] != ',':
+                return False
+        elif token in closing:
+            end = _matching_delimiter(tokens, cursor, token, closing[token], 1)
+            if end is None:
+                return False
+            cursor = end
+        cursor += 1
+    return False
 
 
 def _control_before_body(tokens, index):
