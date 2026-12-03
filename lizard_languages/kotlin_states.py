@@ -162,7 +162,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_body_operand = None
             self._expr_angles = None if self.context.current_function.name else []
             self._expr_type_end = -1
-            self._expr_object_headers = []
+            # None until the first object expression, then the open header depths.
+            self._expr_object_headers = None
             self.context.kotlin_expression_bodies.append(self)
             self._state = self._expression_body
         elif token == '{':
@@ -229,6 +230,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._start_when(self._expression_body)
             return
         if token == 'object' and self.last_token != '::':
+            if self._expr_object_headers is None:
+                self._expr_object_headers = []
             self._expr_object_headers.append(self._expr_nesting)
             return
         if (token == '{' and self._expr_object_headers
@@ -348,7 +351,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _starts_following_declaration(self, tokens, index):
         parent = self._direct_expression_parent()
         local_class_member = self._accessor_declaration_scope is not self.context.global_pseudo_function
-        if (not (parent or self._has_direct_anonymous or local_class_member) or self._expression_needs_operand()
+        contains_object = self._expr_object_headers is not None
+        if (not (parent or self._has_direct_anonymous or local_class_member or contains_object)
+                or self._expression_needs_operand()
                 or not _starts_line(tokens, index)):
             return False
         following = index
