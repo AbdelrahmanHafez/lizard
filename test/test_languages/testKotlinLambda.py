@@ -103,3 +103,24 @@ fun register(): Int {
 fun g() { }
         ''')
         self.assertEqual(["register", "g"], [f.name for f in result])
+
+    def test_semicolon_ends_callback_before_when_else(self):
+        source = '''\
+fun chooseCallbacks(flag: Boolean): () -> Int = when (flag) {
+    true -> fun() = 1;
+    else -> fun() = 2
+}
+
+fun mixedCallbacks(flag: Boolean): () -> Int = when (flag) {
+    true -> fun() = if (flag) 1; else 2;
+    else /* branch arrow */ -> fun() = 3
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('', 2, 2, 1, 5), ('', 3, 3, 1, 5), ('chooseCallbacks', 1, 4, 2, 26),
+             ('', 7, 7, 2, 12), ('', 8, 8, 1, 5), ('mixedCallbacks', 6, 9, 2, 26)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.token_count) for f in result],
+        )
