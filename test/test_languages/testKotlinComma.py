@@ -209,3 +209,30 @@ fun qualifiedCast(n: Int, flag: Boolean) = Pair(
                     [('', 11, 11, 1), ('qualifiedCast', 10, 13, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
                 )
+
+    def test_comparison_in_nested_annotation_does_not_close_callback(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE) annotation class Guard(val enabled: Boolean)
+@Target(AnnotationTarget.TYPE) annotation class Wrapper<T>
+class Duo<T, U> { inner class Inner<V>(val value: Int) }
+private val duo = Duo<String, Int>()
+private val large = duo.Inner<String>(8)
+private val small = duo.Inner<String>(1)
+operator fun Duo<String, Int>.Inner<String>?.compareTo(other: Duo<String, Int>.Inner<String>) =
+    (this?.value ?: 0).compareTo(other.value)
+
+fun comparison(flag: Boolean) = Pair(
+    fun(value: Any?) = value as Duo<String,
+        @Wrapper<@Guard(CONDITION) String>() Int>.Inner<String>? < (if (flag) large else small),
+    if (flag) 1 else 2,
+)
+        '''
+
+        for condition in ('1 > 0', '(1 < 2)'):
+            with self.subTest(condition=condition):
+                result = get_kotlin_function_list(source.replace('CONDITION', condition))
+
+                self.assertEqual(
+                    [('', 11, 12, 2), ('comparison', 10, 14, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
+                )
