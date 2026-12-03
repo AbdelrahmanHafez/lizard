@@ -155,6 +155,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_postfix_assertion = False
             self._expr_annotated = False
             self._expr_saw_do = False
+            self._expr_body_operand = None
             self._expr_angles = None if self.context.current_function.name else []
             self._expr_type_end = -1
             self.context.kotlin_expression_bodies.append(self)
@@ -283,6 +284,9 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return (token[:1].isalpha() or token.startswith(('_', '`'))) and token not in self._EXPRESSION_CONTINUES
 
     def _is_expression_body_ender(self, token):
+        if token == self._expr_body_operand:
+            self._expr_body_operand = None
+            return False
         if token in self._ACCESSORS:
             return self._starts_sibling_accessor(token)
         if token == 'class' and self.last_token == '::':
@@ -305,6 +309,11 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             if not _continues_if_after_semicolon(tokens, index):
                 self._finish_expression_body()
             return
+        if (token in ('@', 'fun', 'get', 'set')
+                and (self._has_direct_anonymous or self._direct_expression_parent())
+                and _starts_control_body(tokens, index)):
+            self._expr_body_operand = token
+            return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
                 or token in ('if', 'while') and self._starts_statement_after_expression(tokens, index)
                 or token in self._DECLARATION_STARTS and self._starts_declaration_after_anonymous(tokens, index)):
@@ -324,10 +333,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 or not _starts_line(tokens, index)):
             return False
         following = index
-        annotated = False
         while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
             if tokens[following] == '@':
-                annotated = True
                 following = _after_annotation(tokens, following)
             else:
                 following = _next_significant(tokens, following + 1)
@@ -337,8 +344,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if following != index and token in self._EXPRESSION_BODY_ENDERS:
             return True
         owner = parent or self
-        # An annotated get or set can be a call within the expression.
-        return (not annotated and token in self._ACCESSORS and owner._accessor_name is not None
+        return (token in self._ACCESSORS and owner._accessor_name is not None
                 and token != owner._accessor_name)
 
     def _direct_expression_parent(self):
@@ -475,10 +481,27 @@ def _starts_line(tokens, index):
 
 def _follows_loop_header(tokens, index):
     end = _previous_code(tokens, index, line_breaks=True)
+    return _header_before_body(tokens, end) in ('while', 'for')
+
+
+def _starts_control_body(tokens, index):
+    end = _previous_code(tokens, index, line_breaks=True)
+    # Annotations prefix the body and can occupy a separate line.
+    while end >= 0:
+        if tokens[end] in ('do', 'else') or _header_before_body(tokens, end) in ('for', 'if', 'while'):
+            return True
+        annotation = _type_annotation_prefix(tokens, end)
+        if annotation < 0 or tokens[annotation] != '@':
+            return False
+        end = _previous_code(tokens, annotation, line_breaks=True)
+    return False
+
+
+def _header_before_body(tokens, end):
     if end < 0 or tokens[end] != ')':
-        return False
+        return None
     keyword = _before_group(tokens, end, '(', ')')
-    return keyword >= 0 and tokens[keyword] in ('while', 'for')
+    return tokens[keyword] if keyword >= 0 else None
 
 
 def _continues_if_after_semicolon(tokens, index):
