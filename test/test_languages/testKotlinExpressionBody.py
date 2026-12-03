@@ -79,3 +79,30 @@ fun typedTail(input: Any, ready: Boolean): Boolean {
              ('local', 17, 17, 1), ('typedTail', 16, 20, 2)],
             rows,
         )
+
+    def test_local_prefix_and_comparison_keep_their_branches(self):
+        result = get_kotlin_function_list('''\
+infix fun Boolean.matches(other: Boolean): Boolean = this == other
+
+fun prefixInfix(ready: Boolean): Boolean {
+    fun prefixLocal() = true matches !!
+        if (ready) true else false
+    if (ready) return prefixLocal()
+    return false
+}
+
+fun comparisonAfterCast(input: Any, n: Int, ready: Boolean): Boolean {
+    fun comparisonLocal() = input as (Int) < 0 == n >
+        if (ready) 8 else 9
+    if (ready) return comparisonLocal()
+    return false
+}
+        ''')
+
+        rows = [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result]
+
+        self.assertEqual(
+            [('matches', 1, 1, 1), ('prefixLocal', 4, 5, 2), ('prefixInfix', 3, 8, 2),
+             ('comparisonLocal', 11, 12, 2), ('comparisonAfterCast', 10, 15, 2)],
+            rows,
+        )
