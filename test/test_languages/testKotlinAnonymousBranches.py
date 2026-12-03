@@ -163,3 +163,22 @@ fun select(flag: Boolean): () -> Int = when {
 
         self.assertEqual([('', 2, 2, 1), ('', 5, 5, 1), ('', 6, 6, 1), ('select', 1, 7, 4)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_keeps_annotated_labeled_trailing_lambda(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark
+fun <T> build(block: () -> T): T { return block() }
+fun select(choice: Int, callback: (Int) -> Int): () -> (Int) -> Int = when (choice) {
+    0 -> fun() = build<Any>()
+        @Mark block@ { if (choice == 0) callback else error("unexpected") }
+        .let { it } as (Int) -> Int
+    else -> fun() = { value: Int -> value - 1 }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('build', 4, 4, 1), ('', 6, 8, 2), ('', 9, 9, 1), ('select', 5, 10, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
