@@ -90,3 +90,54 @@ var callback: () -> Unit = {{}}
                 self.assertEqual([('', 6, 8, 3), ('get', 6, 8, 1), ('set', 9, 9, 1)],
                                  [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
                                   for f in result if f.start_line >= 6])
+
+    def test_returned_value_stops_before_annotated_setter(self):
+        source = '''\
+@Target(AnnotationTarget.PROPERTY_SETTER) annotation class Access
+var callback: () -> Int
+    get() = fun() = 7
+    @Access{separator}set(value) {{ println(value()) }}
+        '''
+
+        for separator, setter_line in [(' ', 4), ('\n    ', 5)]:
+            with self.subTest(setter_line=setter_line):
+                result = get_kotlin_function_list(source.format(separator=separator))
+
+                self.assertEqual([('', 3, 3), ('get', 3, 3), ('set', setter_line, setter_line)],
+                                 [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_returned_value_keeps_loop_body_after_annotations(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark(val label: String)
+fun set(value: Int) { println(value) }
+var callback: () -> Unit = {}
+    get() = fun() = if (true) while (false)
+        @Mark("body")
+        set(2)
+    else Unit
+    set(value) { field = value }
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 6, 9, 3), ('get', 6, 9, 1), ('set', 10, 10, 1)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+                          for f in result if f.start_line >= 6])
+
+    def test_returned_value_keeps_annotated_anonymous_loop_operand(self):
+        source = '''\
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark
+fun callback(flag: Boolean): () -> Unit = fun() = if (flag) while (false)
+    @Mark fun() = 1
+else Unit
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 6, 3), ('callback', 6, 1)],
+                         [(f.name, f.end_line, f.cyclomatic_complexity)
+                          for f in result if f.start_line == 4])
