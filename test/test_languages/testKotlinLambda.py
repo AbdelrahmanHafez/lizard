@@ -227,3 +227,23 @@ val handler: () -> set
 
         self.assertEqual([('', 4, 5), ('get', 4, 5)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_completed_anonymous_function_keeps_getter_before_setter(self):
+        source = '''\
+private val item: Any = listOf(1)
+private fun itemOrNull(): Int? = 1
+var cast: () -> List<*>
+    get() = fun() = item as List<*>
+    set(value) { value() }
+var assertion: () -> Int
+    get() = fun() = itemOrNull()!!
+    set(value) { value() }
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('itemOrNull', 2, 2), ('', 4, 4), ('get', 4, 4), ('set', 5, 5),
+             ('', 7, 7), ('get', 7, 7), ('set', 8, 8)],
+            [(f.name, f.start_line, f.end_line) for f in result],
+        )
