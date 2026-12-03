@@ -131,3 +131,35 @@ fun select(choice: Int): () -> Int = when (choice) {
 
         self.assertEqual([('', 2, 2, 1), ('', 5, 5, 1), ('', 6, 6, 1), ('select', 1, 7, 3)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_keeps_trailing_lambda_and_cast(self):
+        source = '''\
+fun build(block: () -> Any): Any { return block() }
+fun select(choice: Int, callback: (Int) -> Int): () -> (Int) -> Int = when (choice) {
+    0 -> fun() = build()
+        { if (choice == 0) callback else error("unexpected") }
+        .let { it } as (Int) -> Int
+    else -> fun() = { value: Int -> value - 1 }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('build', 1, 1, 1), ('', 3, 5, 2), ('', 6, 6, 1), ('select', 2, 7, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_when_arm_condition_can_be_multiline_if(self):
+        source = '''\
+fun select(flag: Boolean): () -> Int = when {
+    !flag -> fun() = 60
+    if (flag)
+        true
+    else false -> fun() = 61
+    else -> fun() = 62
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2, 1), ('', 5, 5, 1), ('', 6, 6, 1), ('select', 1, 7, 4)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
