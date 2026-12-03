@@ -50,6 +50,12 @@ def _flatten_nested_comments(source):
     return ''.join(pieces)
 
 
+class _ExpressionBodyEnds:  # pylint: disable=R0903
+    """The nesting extensions read an implied semicolon before this token."""
+
+    before_token = False
+
+
 class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     # pylint: disable=R0903
 
@@ -71,18 +77,33 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     def __init__(self, context):
         super(KotlinReader, self).__init__(context)
         context.kotlin_expression_bodies = []
+        self._statement_ends = None
         self.parallel_states = [KotlinStates(context)]
 
     def preprocess(self, tokens):
         bodies = self.context.kotlin_expression_bodies
+        statement_ends = self._statement_ends
         tokens = super().preprocess(tokens)
         for index, token in enumerate(tokens):
+            ended = False
             while bodies:
                 body = bodies[-1]
                 body.finish_expression_before(tokens, index)
                 if bodies and bodies[-1] is body:
                     break
+                ended = True
+            # A callback can end before the enclosing expression does.
+            if ended and statement_ends is not None and token not in ('}', ')', ']', ';', ',', 'else', '->'):
+                statement_ends.before_token = True
+                yield token
+                statement_ends.before_token = False
+                continue
             yield token
+
+    def implied_semicolons(self, tokens):
+        if self._statement_ends is None:
+            self._statement_ends = _ExpressionBodyEnds()
+        return tokens, self._statement_ends
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
