@@ -343,7 +343,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_body_operand = token
         if self._expr_nesting:
             return
-        if token == 'else' and self._expression_parent is not None and not self._expr_open_ifs:
+        if token == 'else' and not self.context.current_function.name and not self._expr_open_ifs:
             self._finish_expression_body()
             return
         if token == ';':
