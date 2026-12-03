@@ -217,17 +217,20 @@ fun castComparison(n: Int, flag: Boolean) = Pair(
         source = '''\
 @Target(AnnotationTarget.TYPE) annotation class Mark
 @Target(AnnotationTarget.TYPE) annotation class Label(val name: String)
+@Target(AnnotationTarget.TYPE) annotation class Generic<T>
 private const val boundary = 8
 
 fun annotatedCast(n: Int, flag: Boolean) = Pair(
-    fun(value: Any) = value as @Mark() @Label(("limit")) (Int) < boundary,
+    fun(value: Any) = value as TYPE_ANNOTATION (Int) < boundary,
     n > (if (flag) 1 else 2),
 )
         '''
 
-        result = get_kotlin_function_list(source)
+        for annotation in ('@Mark() @Label(("limit"))', '@[Mark Label("limit")]', '@Generic<List<String>>()'):
+            with self.subTest(annotation=annotation):
+                result = get_kotlin_function_list(source.replace('TYPE_ANNOTATION', annotation))
 
-        self.assertEqual(
-            [('', 6, 6, 1), ('annotatedCast', 5, 8, 2)],
-            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
-        )
+                self.assertEqual(
+                    [('', 7, 7, 1), ('annotatedCast', 6, 9, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+                )
