@@ -609,10 +609,17 @@ def _follows_call(tokens, index):
     end = _previous_code(tokens, index, line_breaks=True)
     if end < 0 or tokens[end] != ')':
         return False
-    name = _before_type_arguments(tokens, _before_group(tokens, end, '(', ')'))
+    name = _before_group(tokens, end, '(', ')')
+    if name >= 0 and tokens[name] == '!':
+        first_bang = _previous_code(tokens, name, line_breaks=True)
+        if first_bang >= 0 and tokens[first_bang] == '!':
+            name = _previous_code(tokens, first_bang, line_breaks=True)
+    name = _before_type_arguments(tokens, name)
     if name < 0:
         return False
     token = tokens[name]
+    if token.endswith('!!'):
+        token = token[:-2]
     return (token in (')', ']') or is_identifier(token)
             and token not in _NON_TYPE_NAMES and token not in ('for', 'while', 'catch'))
 
