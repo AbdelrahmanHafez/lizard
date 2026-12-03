@@ -5,7 +5,7 @@ Language parser for Apple Swift
 import re
 
 from .clike import CCppCommentsMixin
-from .code_reader import CodeReader, _previous_code
+from .code_reader import CodeReader
 from .kotlin_states import KotlinStates
 from .swift import SwiftReplaceLabel
 
@@ -50,11 +50,6 @@ def _flatten_nested_comments(source):
     return ''.join(pieces)
 
 
-def _starts_line(tokens, index):
-    previous = _previous_code(tokens, index, line_breaks=True)
-    return any('\n' in token for token in tokens[previous + 1:index])
-
-
 class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
     # pylint: disable=R0903
 
@@ -82,13 +77,11 @@ class KotlinReader(CodeReader, CCppCommentsMixin, SwiftReplaceLabel):
         bodies = self.context.kotlin_expression_bodies
         tokens = super().preprocess(tokens)
         for index, token in enumerate(tokens):
-            if bodies:
-                starts_branch = token == 'if' and _starts_line(tokens, index)
-                while bodies:
-                    body = bodies[-1]
-                    body.finish_expression_before(tokens, index, starts_branch)
-                    if bodies and bodies[-1] is body:
-                        break
+            while bodies:
+                body = bodies[-1]
+                body.finish_expression_before(tokens, index)
+                if bodies and bodies[-1] is body:
+                    break
             yield token
 
     @staticmethod

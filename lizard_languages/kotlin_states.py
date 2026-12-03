@@ -31,6 +31,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         'actual', 'context', 'import', 'package',
     } | _ACCESSORS | _ACCESSOR_MODIFIERS
     _HEADER_OPERATORS = {':', 'where', '.', '->', ',', '<', '(', '&', 'suspend'}
+    _EXPRESSION_DECLARATION_PREFIXES = _DECLARATION_STARTS - _EXPRESSION_BODY_ENDERS - _ACCESSORS
 
     def __init__(self, context, in_when_cases=False, accessor_declaration_scope=None,
                  expression_parent=None):
@@ -143,6 +144,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _expect_function_impl(self, token):
         if token == '=':
             self._expr_nesting = 0
+            self._has_direct_anonymous = False
             self._expr_if_condition = False
             self._expr_needs_branch = False
             self._expr_infix = False
@@ -210,6 +212,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
     def _expression_body(self, token):
         if self._starts_nested_function(token):
+            self._has_direct_anonymous = self._has_direct_anonymous or not self._expr_nesting
             self.sub_state(KotlinStates(self.context, expression_parent=self), token=token)
             return
         if not self._expr_nesting:
@@ -290,7 +293,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return (self.context.newline or self.last_token == ';'
                 or self.last_token in self._ACCESSOR_MODIFIERS)
 
-    def finish_expression_before(self, tokens, index, starts_branch):
+    def finish_expression_before(self, tokens, index):
         if self._state != self._expression_body or self._expr_nesting:
             return
         token = tokens[index]
@@ -299,7 +302,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self._finish_expression_body()
             return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
-                or starts_branch and self._ends_local_expression_before_branch()):
+                or token == 'if' and self._ends_local_expression_before_branch() and _starts_line(tokens, index)
+                or token in self._DECLARATION_STARTS and self._starts_declaration_after_anonymous(tokens, index)):
             self._finish_expression_body()
         elif self._expr_angles is not None:
             if (token in (')', ']')
@@ -309,6 +313,27 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self._expr_angles.append(index)
             elif token == '>' and self._expr_angles:
                 self._expr_angles.pop()
+
+    def _starts_declaration_after_anonymous(self, tokens, index):
+        parent = self._direct_expression_parent()
+        if (not (parent or self._has_direct_anonymous) or self.last_token in ('=', '.', '::')
+                or not _starts_line(tokens, index)):
+            return False
+        following = index
+        while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
+            following = _next_significant(tokens, following + 1)
+        if following is None:
+            return False
+        token = tokens[following]
+        if following != index and token in self._EXPRESSION_BODY_ENDERS:
+            return True
+        owner = parent or self
+        return (token in self._ACCESSORS and owner._accessor_name is not None
+                and token != owner._accessor_name)
+
+    def _direct_expression_parent(self):
+        parent = self._expression_parent
+        return parent if parent is not None and not parent._expr_nesting else None
 
     def _callback_type_comma(self, tokens, index):
         # A confirmed close covers the remaining commas in the type list.
@@ -323,7 +348,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         function = self.context.current_function
         incomplete = (self.last_token in self._EXPRESSION_CONTINUES
                       and not (self._expr_closed_type or self._expr_postfix_assertion))
-        return (function.defined_in_function and function.name
+        local_expression = function.defined_in_function and (function.name or self._direct_expression_parent())
+        return ((local_expression or self._has_direct_anonymous)
                 and not (self._expr_needs_branch or self._expr_infix or self._expr_annotated or incomplete))
 
     def _end_expression_body(self, token):
@@ -414,6 +440,11 @@ _NON_TYPE_NAMES = {
     'true', 'false', 'null', 'this', 'super', 'as', 'is',
     'val', 'var', 'fun', 'object', 'class', 'interface',
 }
+
+
+def _starts_line(tokens, index):
+    previous = _previous_code(tokens, index, line_breaks=True)
+    return any('\n' in token for token in tokens[previous + 1:index])
 
 
 def _continues_if_after_semicolon(tokens, index):
