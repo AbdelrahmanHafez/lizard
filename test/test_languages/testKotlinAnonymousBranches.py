@@ -54,3 +54,20 @@ fun select(flag: Boolean) = when (flag) {
 
         self.assertEqual([('', 2, 2, 1), ('', 3, 3, 1), ('select', 1, 4, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_ends_before_next_condition_list(self):
+        source = '''\
+fun select(choice: Int, flag: Boolean): () -> Int = when (choice) {
+    1 -> if (flag) fun() = 3
+         else fun() = 4
+    2,
+    3 -> fun() = 5
+    else -> fun() = 6
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('', 2, 2, 1), ('', 3, 3, 1), ('', 5, 5, 1), ('', 6, 6, 1),
+                          ('select', 1, 7, 4)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
