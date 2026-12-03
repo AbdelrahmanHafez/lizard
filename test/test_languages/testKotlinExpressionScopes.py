@@ -180,3 +180,66 @@ fun third(flag: Boolean) = if (flag) 5 else 6
 
                 self.assertEqual([('first', 1, 1), ('second', 1, 1), ('third', 1, 1)],
                                  [(f.name, f.max_nested_structures, f.max_nesting_depth) for f in result.function_list])
+
+    def test_this_call_keeps_its_trailing_lambda_in_local_function(self):
+        source = '''\
+class Callable {
+    operator fun invoke(block: () -> Int) = block()
+    fun select(flag: Boolean): Int {
+        fun local() = this()
+            { if (flag) 1 else 2 }
+        return local()
+    }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('invoke', 2, 2, 1), ('local', 4, 5, 2), ('select', 3, 7, 1)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_annotated_generic_cast_ends_before_next_statement(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE)
+annotation class Mark(val value: Int)
+fun select(flag: Boolean, value: Any): Int = run {
+    fun local() = value as
+        @Mark(1)
+        List<String>
+    if (flag) local().size else 0
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('local', 4, 6, 1), ('select', 3, 8, 2)],
+                         [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_expression_body_ends_before_type_alias(self):
+        source = '''\
+fun count() = 0
+private typealias Count = Int
+fun next(): Count = count() + 1
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('count', 1, 1), ('next', 3, 3)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_getter_ends_before_annotated_setter(self):
+        source = '''\
+@Target(AnnotationTarget.PROPERTY_SETTER)
+annotation class Traced
+class Counter {
+    var count = 0
+        get() = field
+        @Traced
+        set(value) { field = value }
+}
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('get', 5, 5), ('set', 7, 7)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
