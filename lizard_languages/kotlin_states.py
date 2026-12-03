@@ -250,7 +250,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
     def _track_expression_type(self, token, previous):
         # A cast or type check can end with `>` without waiting for an operand.
         self._expr_closed_type = False
-        if token in ('as', 'as?', 'is'):
+        if token in _TYPE_OPERATORS:
             self._expr_type_depth = 0
         elif self._expr_type_depth is None:
             return
@@ -262,7 +262,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                 self._expr_closed_type = True
                 self._expr_type_depth = None
         elif self._expr_type_depth:
-            if token not in self._TYPE_PUNCTUATION and token != 'in' and not self._is_expression_name(token):
+            if (token not in self._TYPE_PUNCTUATION and token not in ('in', '&')
+                    and not self._is_expression_name(token)):
                 self._expr_type_depth = None
         elif token == '(' or (token not in ('.', '?') and previous not in ('as', 'as?', 'is', '.')):
             self._expr_type_depth = None
@@ -385,6 +386,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self.sub_state(KotlinStates(self.context, in_when_cases=True), callback)
 
 
+_TYPE_OPERATORS = {'as', 'as?', 'is'}
 _TYPE_MODIFIERS = {'in', 'out', 'suspend', 'context'}
 _TYPE_GROUP_PREFIXES = {'<', ',', '(', '->', ':', '.', '&'} | _TYPE_MODIFIERS
 _TYPE_SYNTAX = {'.', ',', '?', '*', ':', '->', '&'}
@@ -445,18 +447,34 @@ def _find_type_argument_end(tokens, comma, angles):
 
 
 def _has_type_argument_suffix(tokens, closing, opening):
+    name = _previous_code(tokens, opening, line_breaks=True)
+    if name >= 0 and tokens[name] == ')' and _ends_parenthesized_type(tokens, name):
+        return False
     suffix = _next_significant(tokens, closing + 1)
     if suffix is not None and (
             tokens[suffix] in ('(', '{', '.', '?', '::', '@')
             or _is_type_name(tokens[suffix]) and tokens[suffix + 1:suffix + 2] == ['@']):
         return True
     # A cast or type check can end with the type, `value as Map<K, V>`.
-    name = _previous_code(tokens, opening, line_breaks=True)
     before = _previous_code(tokens, name, line_breaks=True)
     while before > 0 and tokens[before] == '.':
         name = _previous_code(tokens, before, line_breaks=True)
         before = _previous_code(tokens, name, line_breaks=True)
-    return before >= 0 and tokens[before] in ('as', 'as?', 'is')
+    return before >= 0 and tokens[before] in _TYPE_OPERATORS
+
+
+def _ends_parenthesized_type(tokens, closing):
+    # A '<' after `value as (T)` compares values. The type is already complete.
+    depth = 1
+    for index in range(closing - 1, -1, -1):
+        if tokens[index] == ')':
+            depth += 1
+        elif tokens[index] == '(':
+            depth -= 1
+            if not depth:
+                before = _previous_code(tokens, index, line_breaks=True)
+                return before >= 0 and tokens[before] in _TYPE_OPERATORS
+    return False
 
 
 def _after_type_annotation(tokens, index):
