@@ -215,6 +215,19 @@ fun qualified(): @demo.A
                          [f.name for f in result])
 
 
+    def test_expression_body_keeps_else_after_semicolon(self):
+        source = ("fun choose(flag: Boolean, fallback: Boolean) = if (flag) 1; /* branch separator */\n"
+                  "    else if (fallback) 2 else 3\n"
+                  "fun after() = 4\n")
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('choose', 1, 2, 3), ('after', 3, 3, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
+
+
 class TestKotlinNestingDepth(unittest.TestCase):
 
     def test_nullable_types_do_not_add_depth(self):
