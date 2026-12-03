@@ -413,9 +413,10 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if following != index and token in self._EXPRESSION_BODY_ENDERS:
             return True
         owner = parent or self
-        return ((following != index or parent or self._has_direct_anonymous or local_class_member or contains_object)
-                and token in self._ACCESSORS and owner._accessor_name is not None
-                and token != owner._accessor_name and tokens[following + 1:following + 2] != ['@'])
+        return (token in self._ACCESSORS and owner._accessor_name is not None
+                and token != owner._accessor_name and tokens[following + 1:following + 2] != ['@']
+                and (following != index or parent or self._has_direct_anonymous or local_class_member
+                     or contains_object or _accessor_has_body(tokens, following)))
 
     def _direct_expression_parent(self):
         parent = self._expression_parent
@@ -442,7 +443,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if self._expression_needs_operand():
             return False
         if tokens[index] == 'if':
-            return not self._expr_annotated
+            return not self._expr_annotated or not _follows_annotation(tokens, index)
         return self._has_direct_anonymous or parent
 
     def _starts_block_statement(self, tokens, index):
@@ -452,9 +453,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if (not _starts_line(tokens, index) or self._expression_needs_operand()
                 or self._starts_control_body(tokens, index)):
             return False
-        previous = _previous_code(tokens, index, line_breaks=True)
-        annotation = _type_annotation_prefix(tokens, previous) if previous >= 0 else -1
-        if annotation >= 0 and tokens[annotation] == '@':
+        if _follows_annotation(tokens, index):
             return False
         if _starts_prefixed_block(tokens, index):
             return not _continues_with_lambda(tokens, index)
@@ -618,6 +617,20 @@ def _starts_when_arm(tokens, index, continues_after):
             cursor = end
         cursor += 1
     return False
+
+
+def _accessor_has_body(tokens, index):
+    parameters = _next_significant(tokens, index + 1)
+    if parameters is None or tokens[parameters] != '(':
+        return False
+    body = _after_group(tokens, parameters, '(', ')')
+    return body is not None and tokens[body] in ('=', '{', ':')
+
+
+def _follows_annotation(tokens, index):
+    previous = _previous_code(tokens, index, line_breaks=True)
+    annotation = _type_annotation_prefix(tokens, previous) if previous >= 0 else -1
+    return annotation >= 0 and tokens[annotation] == '@'
 
 
 def _starts_prefixed_block(tokens, index):
