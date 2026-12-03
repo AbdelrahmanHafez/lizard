@@ -551,7 +551,7 @@ def _starts_line(tokens, index):
 
 def _starts_when_arm(tokens, index, continues_after):
     first = tokens[index]
-    if first in _CONTINUES_AT_LINE_START or first == '{' and _follows_call(tokens, index):
+    if first in _CONTINUES_AT_LINE_START or (_starts_prefixed_block(tokens, index) and _follows_call(tokens, index)):
         return False
     if first == 'else':
         arrow = _next_significant(tokens, index + 1)
@@ -590,6 +590,18 @@ def _starts_when_arm(tokens, index, continues_after):
                 return False
             cursor = end
         cursor += 1
+    return False
+
+
+def _starts_prefixed_block(tokens, index):
+    while index is not None:
+        token = tokens[index]
+        if token == '@':
+            index = _after_annotation(tokens, index)
+        elif is_identifier(token) and tokens[index + 1:index + 2] == ['@']:
+            index = _next_significant(tokens, index + 2)
+        else:
+            return token == '{'
     return False
 
 
