@@ -124,3 +124,21 @@ fun mixedCallbacks(flag: Boolean): () -> Int = when (flag) {
              ('', 7, 7, 2, 12), ('', 8, 8, 1, 5), ('mixedCallbacks', 6, 9, 2, 26)],
             [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.token_count) for f in result],
         )
+
+    def test_expression_body_returning_anonymous_function(self):
+        source = '''\
+fun expression(flag: Boolean): () -> Int = fun() =
+    if (flag) 1 else 2
+fun braced(flag: Boolean): () -> Int = fun(): Int {
+    return if (flag) 1 else 2
+}
+fun after() = 3
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual(
+            [('', 1, 2, 2), ('expression', 1, 2, 1), ('', 3, 5, 2),
+             ('braced', 3, 5, 1), ('after', 6, 6, 1)],
+            [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
+        )
