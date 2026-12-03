@@ -183,3 +183,19 @@ fun after() = 3
 
         self.assertEqual([('', 2, 2), ('get', 2, 2), ('set', 3, 3), ('after', 4, 4)],
                          [(f.name, f.start_line, f.end_line) for f in result])
+
+    def test_returned_anonymous_function_keeps_continued_set_call(self):
+        source = '''\
+class Registry { fun set(value: Int) = value }
+private val registry = Registry()
+
+var handler: () -> Int
+    get() = fun() = registry.
+        set(1)
+    set(value) { value() }
+        '''
+
+        result = get_kotlin_function_list(source)
+
+        self.assertEqual([('set', 1, 1), ('', 5, 6), ('get', 5, 6), ('set', 7, 7)],
+                         [(f.name, f.start_line, f.end_line) for f in result])
