@@ -240,3 +240,8 @@ fun annotatedCast(n: Int, flag: Boolean) = Pair(
                     [('', 7, 7, 1), ('annotatedCast', 6, 9, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result],
                 )
+
+    def test_explicit_semicolon_ends_expression_body(self):
+        result = get_kotlin_function_list('fun first() = 1; fun second() = 2')
+
+        self.assertEqual([('first', 6), ('second', 6)], [(f.name, f.token_count) for f in result])
