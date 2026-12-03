@@ -176,3 +176,33 @@ fun genericCast(n: Int, flag: Boolean) = Pair(
                     [('', 6, 6, 1), ('genericCast', 5, 8, 2)],
                     [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
                 )
+
+    def test_comparison_after_qualified_generic_cast_ends_before_comma(self):
+        source = '''\
+@Target(AnnotationTarget.TYPE) annotation class Mark<T>
+class Outer<T> {
+    inner class Inner<U>(val value: Int)
+}
+private val boundary = Outer<Int>().Inner<String>(8)
+operator fun Outer<Int>.Inner<String>?.compareTo(other: Outer<Int>.Inner<String>) =
+    (this?.value ?: 0).compareTo(other.value)
+
+fun qualifiedCast(n: Int, flag: Boolean) = Pair(
+    fun(value: Any?) = value as CAST_TYPE < boundary,
+    n > (if (flag) 1 else 2),
+)
+        '''
+        cast_types = (
+            'Outer<Int>.Inner<String>',
+            'Outer<Int>.Inner<String>?',
+            '@Mark<Int>() Outer<Int>.Inner<String>?',
+        )
+
+        for cast_type in cast_types:
+            with self.subTest(cast_type=cast_type):
+                result = get_kotlin_function_list(source.replace('CAST_TYPE', cast_type))
+
+                self.assertEqual(
+                    [('', 10, 10, 1), ('qualifiedCast', 9, 12, 2)],
+                    [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[-2:]],
+                )
