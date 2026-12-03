@@ -154,7 +154,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             self._expr_bang_after_operand = False
             self._expr_postfix_assertion = False
             self._expr_annotated = False
-            self._expr_saw_do = False
+            self._expr_do_depth = 0
+            self._expr_do_while = -1
             self._expr_body_operand = None
             self._expr_angles = None if self.context.current_function.name else []
             self._expr_type_end = -1
@@ -257,7 +258,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         self._expr_needs_branch = False
         self._expr_if_condition = token == '(' and previous == 'if'
         self._expr_annotated = self._expr_annotated or token == '@'
-        self._expr_saw_do = self._expr_saw_do or token == 'do'
+        if token == 'do':
+            self._expr_do_depth += 1
 
     def _track_expression_type(self, token, previous):
         # A cast or type check can end with `>` without waiting for an operand.
@@ -309,9 +311,13 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             if not _continues_if_after_semicolon(tokens, index):
                 self._finish_expression_body()
             return
+        if token == 'while' and self._expr_do_depth and not self._starts_control_body(tokens, index):
+            self._expr_do_depth -= 1
+            self._expr_do_while = index
+            return
         if (token in ('@', 'fun', 'get', 'set')
                 and (self._has_direct_anonymous or self._direct_expression_parent())
-                and _starts_control_body(tokens, index)):
+                and self._starts_control_body(tokens, index)):
             self._expr_body_operand = token
             return
         if (token == '}' or token in self._EXPRESSION_BODY_ENDERS and self._is_expression_body_ender(token)
@@ -365,9 +371,18 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return False
         if tokens[index] == 'if':
             return True
-        # A while on its own line can be a loop body or the condition of a do loop.
-        return (not self._expr_saw_do and (self._has_direct_anonymous or self._direct_expression_parent())
-                and not _follows_loop_header(tokens, index))
+        return ((self._has_direct_anonymous or self._direct_expression_parent())
+                and not self._starts_control_body(tokens, index))
+
+    def _starts_control_body(self, tokens, index):
+        if self._expr_finished_anonymous:
+            return False
+        control = _control_before_body(tokens, index)
+        if control < 0 or control == self._expr_do_while:
+            return False
+        # A do can omit its body and go straight to its while condition.
+        return not (tokens[control] == 'do' and tokens[index] == 'while'
+                    and control == _previous_code(tokens, index, line_breaks=True))
 
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
@@ -479,29 +494,21 @@ def _starts_line(tokens, index):
     return any('\n' in token for token in tokens[previous + 1:index])
 
 
-def _follows_loop_header(tokens, index):
-    end = _previous_code(tokens, index, line_breaks=True)
-    return _header_before_body(tokens, end) in ('while', 'for')
-
-
-def _starts_control_body(tokens, index):
+def _control_before_body(tokens, index):
     end = _previous_code(tokens, index, line_breaks=True)
     # Annotations prefix the body and can occupy a separate line.
     while end >= 0:
-        if tokens[end] in ('do', 'else') or _header_before_body(tokens, end) in ('for', 'if', 'while'):
-            return True
+        if tokens[end] in ('do', 'else'):
+            return end
+        if tokens[end] == ')':
+            header = _before_group(tokens, end, '(', ')')
+            if header >= 0 and tokens[header] in ('for', 'if', 'while'):
+                return header
         annotation = _type_annotation_prefix(tokens, end)
         if annotation < 0 or tokens[annotation] != '@':
-            return False
+            break
         end = _previous_code(tokens, annotation, line_breaks=True)
-    return False
-
-
-def _header_before_body(tokens, end):
-    if end < 0 or tokens[end] != ')':
-        return None
-    keyword = _before_group(tokens, end, '(', ')')
-    return tokens[keyword] if keyword >= 0 else None
+    return -1
 
 
 def _continues_if_after_semicolon(tokens, index):
