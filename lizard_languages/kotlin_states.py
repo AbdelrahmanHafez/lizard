@@ -386,9 +386,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         parent = self._direct_expression_parent()
         local_class_member = self._accessor_declaration_scope is not self.context.global_pseudo_function
         contains_object = self._expr_object_headers is not None
-        if (not (parent or self._has_direct_anonymous or local_class_member or contains_object)
-                or self._expression_needs_operand()
-                or not _starts_line(tokens, index)):
+        if self._expression_needs_operand() or not _starts_line(tokens, index):
             return False
         following = index
         while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
@@ -401,6 +399,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
                     part = tokens[following]
                     if prefix == 'init' and local_class_member and part == '{':
                         return True
+                    if prefix == 'companion' and part == 'object':
+                        return True
                     if prefix == 'object' and is_identifier(part):
                         return True
         if following is None:
@@ -409,7 +409,8 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         if following != index and token in self._EXPRESSION_BODY_ENDERS:
             return True
         owner = parent or self
-        return (token in self._ACCESSORS and owner._accessor_name is not None
+        return ((parent or self._has_direct_anonymous or local_class_member or contains_object)
+                and token in self._ACCESSORS and owner._accessor_name is not None
                 and token != owner._accessor_name)
 
     def _direct_expression_parent(self):
