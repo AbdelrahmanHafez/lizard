@@ -328,7 +328,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         while following is not None and tokens[following] in self._EXPRESSION_DECLARATION_PREFIXES:
             if tokens[following] == '@':
                 annotated = True
-                following = _after_type_annotation(tokens, following)
+                following = _after_annotation(tokens, following)
             else:
                 following = _next_significant(tokens, following + 1)
         if following is None:
@@ -355,11 +355,13 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
         return index < self._expr_type_end
 
     def _starts_statement_after_expression(self, tokens, index):
-        if tokens[index] == 'while':
-            # A while on its own line can still belong to a do loop in this expression.
-            if self._expr_saw_do or not (self._has_direct_anonymous or self._direct_expression_parent()):
-                return False
-        return self._ends_local_expression_before_branch() and _starts_line(tokens, index)
+        if not self._ends_local_expression_before_branch() or not _starts_line(tokens, index):
+            return False
+        if tokens[index] == 'if':
+            return True
+        # A while on its own line can be a loop body or the condition of a do loop.
+        return (not self._expr_saw_do and (self._has_direct_anonymous or self._direct_expression_parent())
+                and not _follows_loop_header(tokens, index))
 
     def _ends_local_expression_before_branch(self):
         function = self.context.current_function
@@ -471,6 +473,14 @@ def _starts_line(tokens, index):
     return any('\n' in token for token in tokens[previous + 1:index])
 
 
+def _follows_loop_header(tokens, index):
+    end = _previous_code(tokens, index, line_breaks=True)
+    if end < 0 or tokens[end] != ')':
+        return False
+    keyword = _before_group(tokens, end, '(', ')')
+    return keyword >= 0 and tokens[keyword] in ('while', 'for')
+
+
 def _continues_if_after_semicolon(tokens, index):
     following = _next_significant(tokens, index + 1)
     if following is None or tokens[following] != 'else':
@@ -489,7 +499,7 @@ def _find_type_argument_end(tokens, comma, angles):
     while index is not None:
         token = tokens[index]
         if token == '@':
-            index = _after_type_annotation(tokens, index)
+            index = _after_annotation(tokens, index)
             continue
         if token == '(':
             if previous not in _TYPE_GROUP_PREFIXES:
@@ -602,8 +612,12 @@ def _before_group(tokens, end, opening, closing):
     return _previous_code(tokens, start, line_breaks=True) if start is not None else -1
 
 
-def _after_type_annotation(tokens, index):
+def _after_annotation(tokens, index):
     name = _next_significant(tokens, index + 1)
+    if name is not None and is_identifier(tokens[name]):
+        target = _next_significant(tokens, name + 1)
+        if target is not None and tokens[target] == ':':
+            name = _next_significant(tokens, target + 1)
     if name is not None and tokens[name] == '[':
         return _after_group(tokens, name, '[', ']')
     while name is not None and is_identifier(tokens[name]):
