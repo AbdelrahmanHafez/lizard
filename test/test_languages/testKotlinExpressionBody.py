@@ -46,3 +46,36 @@ class Test_parser_for_Kotlin_expression_body(unittest.TestCase):
             fun after() { }
         ''')
         self.assertEqual(["exprBody", "after"], [f.name for f in result])
+
+    def test_local_infix_and_type_boundaries(self):
+        result = get_kotlin_function_list('''\
+infix fun Int.`^`(other: Int): Int = xor(other)
+infix fun List<*>.combine(other: Int): Int = size + other
+
+fun genericInfix(input: Any, ready: Boolean): Int {
+    fun local() = input as List<*> combine
+        if (ready) 2 else 3
+    return local()
+}
+
+fun postfixInfix(input: List<Int?>, ready: Boolean): Int {
+    fun local() = input[0]!! `^`
+        if (ready) 2 else 3
+    return local()
+}
+
+fun typedTail(input: Any, ready: Boolean): Boolean {
+    fun local() = input is List<*>
+    if (ready) return false
+    return local()
+}
+        ''')
+
+        rows = [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result[2:]]
+
+        self.assertEqual(
+            [('local', 5, 6, 2), ('genericInfix', 4, 8, 1),
+             ('local', 11, 12, 2), ('postfixInfix', 10, 14, 1),
+             ('local', 17, 17, 1), ('typedTail', 16, 20, 2)],
+            rows,
+        )
