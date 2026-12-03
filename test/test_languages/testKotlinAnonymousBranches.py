@@ -182,3 +182,21 @@ fun select(choice: Int, callback: (Int) -> Int): () -> (Int) -> Int = when (choi
 
         self.assertEqual([('build', 4, 4, 1), ('', 6, 8, 2), ('', 9, 9, 1), ('select', 5, 10, 2)],
                          [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
+
+    def test_anonymous_when_arm_keeps_trailing_lambda_after_asserted_call(self):
+        source = '''\
+fun select(choice: Int, builder: ((() -> Any) -> Any)?,
+           builders: List<((() -> Any) -> Any)?>, callback: (Int) -> Int): () -> (Int) -> Int = when (choice) {{
+    0 -> fun() = {callee}!!()
+        {{ if (choice == 0) callback else error("unexpected") }}
+        .let {{ it }} as (Int) -> Int
+    else -> fun() = {{ value: Int -> value - 1 }}
+}}
+        '''
+
+        for callee in ('builder', 'builders[0]'):
+            with self.subTest(callee=callee):
+                result = get_kotlin_function_list(source.format(callee=callee))
+
+                self.assertEqual([('', 3, 5, 2), ('', 6, 6, 1), ('select', 1, 7, 2)],
+                                 [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result])
