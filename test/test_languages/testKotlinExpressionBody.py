@@ -46,3 +46,26 @@ class Test_parser_for_Kotlin_expression_body(unittest.TestCase):
             fun after() { }
         ''')
         self.assertEqual(["exprBody", "after"], [f.name for f in result])
+
+    def test_expression_callbacks_leave_the_following_argument_in_the_caller(self):
+        result = get_kotlin_function_list('''\
+private const val LIMIT = 4
+fun compare(flag: Boolean) {
+    Pair(fun(n: Int) = n < LIMIT, if (flag) 1 else 0)
+}
+
+fun handlers(flag: Boolean) = Pair(
+    fun() = emptyMap<String, (Int) -> Int>(),
+    if (flag) 1 else 0,
+)
+
+fun after() { }
+        ''')
+
+        rows = [(f.name, f.start_line, f.end_line, f.cyclomatic_complexity) for f in result]
+
+        self.assertEqual(
+            [('', 3, 3, 1), ('compare', 2, 4, 2),
+             ('', 7, 7, 1), ('handlers', 6, 9, 2), ('after', 11, 11, 1)],
+            rows,
+        )
