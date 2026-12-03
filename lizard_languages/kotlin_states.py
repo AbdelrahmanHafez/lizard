@@ -348,7 +348,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
             return
         if (self._in_when_cases and not self.context.current_function.name
                 and _starts_line(tokens, index) and not self._expression_needs_operand()
-                and _starts_when_arm(tokens, index)):
+                and _starts_when_arm(tokens, index, self._EXPRESSION_CONTINUES)):
             self._finish_expression_body()
             return
         if token == ';':
@@ -531,6 +531,7 @@ class KotlinStates(GoLikeStates):  # pylint: disable=R0902,R0903
 
 
 _TYPE_OPERATORS = {'as', 'as?', 'is'}
+_CONTINUES_AT_LINE_START = {'.', '?', '?:', '&&', '||', 'as', 'as?'}
 _TYPE_MODIFIERS = {'in', 'out', 'suspend', 'context'}
 _TYPE_GROUP_PREFIXES = {'<', ',', '(', '->', ':', '.', '&'} | _TYPE_MODIFIERS
 _NULLABLE_MARKERS = {'?', '??'}
@@ -547,7 +548,13 @@ def _starts_line(tokens, index):
     return any('\n' in token for token in tokens[previous + 1:index])
 
 
-def _starts_when_arm(tokens, index):
+def _starts_when_arm(tokens, index, continues_after):
+    first = tokens[index]
+    if first in _CONTINUES_AT_LINE_START:
+        return False
+    if first == 'else':
+        arrow = _next_significant(tokens, index + 1)
+        return arrow is not None and tokens[arrow] == '->'
     closing = {'(': ')', '[': ']', '{': '}'}
     cursor = index
     while cursor < len(tokens):
@@ -558,8 +565,16 @@ def _starts_when_arm(tokens, index):
             return False
         if token == '\n':
             previous = _previous_code(tokens, cursor, line_breaks=True)
-            if previous < index or tokens[previous] != ',':
+            if previous < index:
                 return False
+            if tokens[previous] not in continues_after:
+                following = _next_significant(tokens, cursor + 1)
+                if following is None:
+                    return False
+                if tokens[following] == '->':
+                    return True
+                if tokens[following] not in _CONTINUES_AT_LINE_START:
+                    return False
         elif token in closing:
             end = _matching_delimiter(tokens, cursor, token, closing[token], 1)
             if end is None:
