@@ -280,8 +280,6 @@ class RubyReader(RubylikeReader):
         keywords, name_before = _KEYWORDS, _NAME_BEFORE
         context = self.context
         context.at_line_end = None
-        if getattr(context, 'ruby_tracks_depth', False):
-            tokens = _mark_logical_assignments(tokens)
         name_follows = False
         tokens = _expand_regexp_interpolation(_expand_percent_interpolation(tokens))
         for token in tokens:
@@ -338,6 +336,8 @@ class RubyReader(RubylikeReader):
     @js_style_regex_expression(language='ruby')
     def generate_tokens(source_code, addition='', token_class=None):
         addition = (r"|\w+:|\$\w+|\.+|:?\@{0,2}\w+\??\!?"
+                    # Keep the colon in ?:, ?\: and $: separate from multiplication.
+                    r"|:(?<!\?:)(?<!\?\\:)(?<!\$:)\*\*?"
                     r"|" + _PERCENT_LITERAL + addition)
         read_token = MyToken
         if "<<" in source_code:
@@ -479,17 +479,4 @@ class _NestingSemicolons:
                     or (token in _BRANCH_BOUNDARIES and not getattr(token, 'is_member_name', False))):
                 self.context.current_function.ruby_statement_peak = 0
             previous = token
-            yield token
-
-
-def _mark_logical_assignments(tokens):
-    for token in tokens:
-        if token in ('&&', '||'):
-            following = next(tokens, None)
-            if following == '=' and token.begin + len(token) == following.begin:
-                token.is_logical_assignment = True
-            yield token
-            if following is not None:
-                yield following
-        else:
             yield token
