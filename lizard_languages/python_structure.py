@@ -27,9 +27,8 @@ class PythonIndents:  # pylint: disable=R0902
 
 class PythonStates(CodeStateMachine):  # pylint: disable=R0903
     read_return_annotations = True
-
+    reading_return_annotation = False
     supports_inline_suites = True
-    ignore_indentation = False
     inline_suite = False
 
     def __init__(self, context, reader):
@@ -120,7 +119,7 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
         if token == ':':
             self.next(self._state_first_line)
         elif self.read_return_annotations and token == '->':
-            self.ignore_indentation = True
+            self.reading_return_annotation = True
             self.br_count = 0
             self.lambda_heads = 0
             self.next(self._state_return_annotation)
@@ -133,7 +132,7 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
         if isinstance(token, FStringExpressionToken):
             return
         if token in ('def', 'class'):
-            self.ignore_indentation = False
+            self.reading_return_annotation = False
             self.next(self._state_global, token)
         elif token in ('(', '[', '{'):
             self.br_count += 1
@@ -146,13 +145,16 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
                 if self.lambda_heads:
                     self.lambda_heads -= 1
                 else:
-                    self.ignore_indentation = False
+                    self.reading_return_annotation = False
                     self.next(self._state_first_line)
 
     def _state_first_line(self, token):
         self.inline_suite = (
             self.supports_inline_suites and token != '\n' and
             self.context.pending_function is self.context.current_function)
+        if self.inline_suite and token in ('r', 'R', 'u', 'U'):
+            # The tokenizer emits a string prefix before its quote.
+            return
         if token.startswith('"""') or token.startswith("'" * 3):
             newlines = token.count('\n')
             self.context.add_nloc(-newlines - (not self.inline_suite))
@@ -165,7 +167,7 @@ class PythonStates(CodeStateMachine):  # pylint: disable=R0903
     def _state_after_inline_docstring(self, token):
         if token == ';':
             return
-        if token not in ('\n', '\\\n'):
+        if token != '\\\n':
             # The docstring excluded this line, which also contains code.
             self.context.add_nloc(1)
         self.next(self.saved_state, token)

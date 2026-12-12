@@ -188,6 +188,37 @@ class Parser:
         self.assertEqual(2, functions[1].max_nesting_depth)
         # will be fixed, should be equal to 1
 
+    def test_deeply_nested_function_uses_each_enclosing_name_once(self):
+        functions = get_python_function_list("""
+def recursive_repr(fillvalue='...'):
+    def decorating_function(user_function):
+        def wrapper(self):
+            return user_function(self)
+        return wrapper
+    return decorating_function
+""")
+        self.assertEqual(
+            ['recursive_repr.decorating_function.wrapper',
+             'recursive_repr.decorating_function', 'recursive_repr'],
+            [f.name for f in functions])
+        self.assertEqual('recursive_repr.decorating_function.wrapper( self )',
+                         functions[0].long_name)
+
+    def test_nested_function_name_after_explicit_line_join(self):
+        functions = get_python_function_list(r"""
+def normalize_message(prefix):
+    def with_suffix(suffix):
+        def \
+            normalize(value):
+            return prefix + value + suffix
+        return normalize
+    return with_suffix
+""")
+        self.assertEqual(
+            ['normalize_message.with_suffix.normalize',
+             'normalize_message.with_suffix', 'normalize_message'],
+            [f.name for f in functions])
+
     def test_nested_functions_ended_at_eof(self):
         class namespace6:
             def function1(a, b):
@@ -373,7 +404,25 @@ class CookieSettings:
         self.assertEqual((2, 3, 2),
                          (function.end_line, function.cyclomatic_complexity, function.nloc))
 
-    def test_multiline_inline_docstring_keeps_code_on_its_closing_line(self):
-        source = 'def value(): """Return the\nvalue."""; return 1\n'
-        function, = get_python_function_list(source)
-        self.assertEqual((2, 2), (function.end_line, function.nloc))
+    def test_multiline_inline_docstring_preserves_lines_with_code(self):
+        for prefix, closing_code, expected_nloc in (
+                ("", "; return 1", 2),
+                ("r", "", 1),
+                ("u", "; return 1", 2)):
+            with self.subTest(prefix=prefix, closing_code=closing_code):
+                source = f'def value(): {prefix}"""Return the\nvalue."""{closing_code}\n'
+                function, = get_python_function_list(source)
+                self.assertEqual((2, expected_nloc), (function.end_line, function.nloc))
+
+    def test_inline_fstring_keeps_replacement_field_on_the_same_logical_line(self):
+        source = (
+            'def render(label): return f"""{\n'
+            '    label.upper() if label else "untitled"\n'
+            '}."""\n'
+            'def fallback(): return "untitled"\n'
+        )
+        functions = get_python_function_list(source)
+        self.assertEqual([("render", 1, 3, 2), ("fallback", 4, 4, 1)], [
+            (f.name, f.start_line, f.end_line, f.cyclomatic_complexity)
+            for f in functions
+        ])
