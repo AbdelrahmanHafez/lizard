@@ -366,6 +366,35 @@ class TestCppNesting(unittest.TestCase):
                          f.cognitive_complexity) for f in functions
                     ])
 
+    def test_subscript_lambda_block_finishes_the_enclosing_braceless_if(self):
+        for opening, closing in (("<:", ":>"), ("[", "]")):
+            with self.subTest(opening=opening):
+                source = f"""int choose(const int *slots, bool first, bool second, bool fallback) {{
+                    return slots{opening}1 + [=] {{
+                        if (first)
+                            if (second) {{ return 1; }}
+                        if (fallback) return 2;
+                        return 0;
+                    }}(){closing};
+                }}
+                int next() {{ return 7; }}
+                """
+
+                self.assertEqual([7, 0], cpp(source))
+
+    def test_statement_expression_keeps_its_enclosing_ternary(self):
+        statement = "({ int value = cached ? 1 : 2; value; })"
+        for expression in (f"ready ? {statement} : fallback ? 3 : 4",
+                           f"ready ? 0 : {statement} ? 3 : 4"):
+            with self.subTest(expression=expression):
+                source = f"""int choose(int ready, int cached, int fallback) {{
+                    return {expression};
+                }}
+                int next(void) {{ return 7; }}
+                """
+
+                self.assertEqual([5, 0], cogc("cache.c", source))
+
     def test_qualified_template_argument_is_not_a_bracket_digraph(self):
         code = """
             struct Policy {};
