@@ -4,7 +4,8 @@ Language parser for C Sharp
 
 import re
 
-from .clike import CLikeReader, CLikeStates, CLikeNestingStackStates, clike_token_pattern, clike_tokens
+from .clike import CLikeReader, CLikeStates, \
+    TemplateIdentifierNestingStackStates, clike_token_pattern, clike_tokens
 from .token_pattern import tokens_in_span
 
 
@@ -49,12 +50,13 @@ class CSharpReader(CLikeReader):
         super(CSharpReader, self).__init__(context)
         self.parallel_states = [
             CSharpStates(context),
-            CLikeNestingStackStates(context)
+            _CSharpNestingStackStates(context)
         ]
 
     @staticmethod
     def generate_tokens(source_code, addition='', token_class=None):
         # A verbatim identifier, `@if`, is one name and never a keyword.
+        # Verbatim strings double quotes; raw strings match their quote count.
         # // comments end on the same line (not C/C++ line continuation).
         patterns = r"|(?:\?\?)" + _VERBATIM_KEYWORD
         needs_csharp_lines = ((not source_code.isascii() or '\r' in source_code) and
@@ -101,6 +103,15 @@ def _name(token):
     return token
 
 
+class _CSharpNestingStackStates(TemplateIdentifierNestingStackStates):
+    # pylint: disable=too-few-public-methods
+
+    def _state_global(self, token):
+        # In "where T : class", the keyword is a constraint, not a type.
+        if token not in ("class", "struct") or self.last_token != ':':
+            super(_CSharpNestingStackStates, self)._state_global(token)
+
+
 class CSharpStates(CLikeStates):
     def __init__(self, context):
         super(CSharpStates, self).__init__(context)
@@ -132,14 +143,11 @@ class CSharpStates(CLikeStates):
     def _state_dec_to_imp(self, token):
         if token == '=>':
             self._start_expression_body(token, method=True)
-        elif token == 'where':
+        elif token == 'where' and '<' in self.context.current_function.name:
+            self._constraint_tokens = [token]
             self._state = self._state_constraints
         else:
             super()._state_dec_to_imp(token)
-
-    def _state_constraints(self, token):
-        if token in ('{', '=>', ';'):
-            self.next(self._state_dec_to_imp, token)
 
     def _start_expression_body(self, token, method):
         self._expression_depth = 0
@@ -150,6 +158,22 @@ class CSharpStates(CLikeStates):
             self.context.add_bare_nesting()
         self._state = self._state_expression_body
         self._read_expression_directives(token)
+
+    def _state_constraints(self, token):
+        tokens = self._constraint_tokens
+        tokens.append(token)
+        # The tokenizer splits @T but keeps verbatim keywords such as @if whole.
+        size = len(tokens) - (tokens[1] == '@')
+        if (size == 2 and not _name(token).isidentifier()
+                or size == 3 and token != ':' or token == '}'):
+            # Not "where T :", e.g. a query: keep the existing parse.
+            self._constraint_tokens = []
+            super(CSharpStates, self)._state_dec_to_imp('where')
+            for previous in tokens[1:]:
+                self._state(previous)
+        elif size > 3 and token in (';', '{', '=>'):
+            self._constraint_tokens = []
+            self.next(self._state_dec_to_imp, token)
 
     def _state_expression_body(self, token):
         if token == '{':
