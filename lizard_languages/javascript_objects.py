@@ -1,9 +1,12 @@
 """JavaScript object and class members, including computed method names."""
 
-from .javascript_bindings import BindingSummary, JavaScriptBindings
-from .javascript_bindings import QuotedFormals
 from .javascript_expression import active_js_state, ends_expression
 from .javascript_statements import opens_object
+from .typescript_signatures import ArrowParameterOpen
+
+
+_CLASS_EXPRESSION_PREFIXES = frozenset((
+    '=', '&&=', '||=', '??=', '?', ':', '&&', '||', '??', ','))
 
 # The tokens before the name of a method in an object literal; it reads
 # the first member with no token before it.
@@ -14,6 +17,8 @@ class JavaScriptObjectsMixin:
     # A class body or an object literal: braces that hold members.  The
     # reader also reads blocks such as `catch {` or `case 1: {` as objects.
     holds_members = False
+    _possible_regex_line = None
+    _slash_can_close_literal = False
     # In an object: a default value is open, `{ a = async function () {} }`.
     _default_value = False
 
@@ -25,12 +30,32 @@ class JavaScriptObjectsMixin:
         state = active_js_state(self)
         return state._state == state._state_global and state._typed_class_member()
 
-    def member_name_context(self):
+    def member_name_context(self, follower=None):
         """Whether a word before '(' here names a method, `catch(e) {}`."""
         state = active_js_state(self)
+        if follower == '(' and state._state == state._dec:
+            # The signature reader has not yet handed this object to its
+            # member reader. Mark its first keyword before counting it.
+            return (not state._signature and state.last_token in ('{', ',')
+                    and state._parameter_bindings.in_object_pattern)
         return (state.holds_members and state._state == state._state_global
                 and not state._in_prop_value and not state._default_value
                 and (state.as_class or state.last_token in _MEMBER_STARTS))
+
+    def pending_property_arrow(self):
+        """Find the property reader waiting for an arrow or grouped value."""
+        state = active_js_state(self)
+        if (not state.as_object or not state._in_prop_value
+                or state._state != state._state_global):
+            return None
+        at_property_start = state.function_name and state.last_tokens == state.function_name
+        if self.last_token == 'async':
+            if (not state.as_class and state._prev_token == 'async'
+                    and (at_property_start or state._open_groups)):
+                return state
+        elif at_property_start:
+            return state
+        return None
 
     def _end_field_before_modifier(self):
         """A modifier at a line start begins the next class member, so a
@@ -95,14 +120,11 @@ class JavaScriptObjectsMixin:
             self._consume_type_annotation()
             return True
         if token == ':':
-            # Only set function_name for valid identifiers
             name = self.last_tokens
-            if name and (name[0].isalpha() or name[0] in ('_', '$', '#')):
+            if name and (name[0].isalpha() or name[0] in ('_', '$', '#')
+                         or name == self.last_token and name[0] in ('"', "'")
+                         and name[-1] == name[0]):
                 self.function_name = name
-            elif (name == self.last_token and name.startswith(('"', "'"))
-                  and name[-1] == name[0]):
-                # This colon introduces the value after a quoted key.
-                self._prev_token = token
             self._in_prop_value = True
             return True
         elif (token == '<' or token.startswith('<') and token.endswith('>')) and (
@@ -113,28 +135,31 @@ class JavaScriptObjectsMixin:
                 self._consume_generic_type_params()
             return True
         elif token == '(':
-            # Check if this is a method call (previous token was . or new)
-            if self._prev_token == '.' or self._prev_token == 'new':
-                # Method call inside object — use its group reader so
-                # the matching ')' doesn't escape the object reader.
+            if self._prev_token in ('.', 'new') or self.last_token == ')':
+                # Calls, including calls through a grouped value, own
+                # their arguments and closing parenthesis.
                 self._read_parenthesis_group()
                 self._prev_token = token
                 return True
             # In property value (after ':'), identifier( is a function call
-            # unless it's the prop name itself: prop: (...) => {} is arrow fn
-            if self._in_prop_value and self.last_tokens != '=' and (
-                    not self.function_name
-                    or self.last_tokens != self.function_name):
-                if (self._prev_token in (':', 'async')
-                        and self.last_tokens.startswith(('"', "'"))):
-                    self._read_quoted_property_group()
-                else:
-                    self._read_parenthesis_group()
+            # unless it can still open the parameters of an arrow.
+            confirmed_arrow = isinstance(token, ArrowParameterOpen)
+            if (self._in_prop_value and not confirmed_arrow and self.last_tokens != '='
+                    and (not self.function_name
+                         or self.last_tokens != self.function_name)):
+                self._read_parenthesis_group()
                 self._prev_token = token
                 return True
             # Only "field = (" and "key: (" can open a group; a "(" after
             # a member name opens parameters.
+            self._async_signature = (
+                self._prev_token == 'async' and (
+                    self._async_named_prefix or self._in_prop_value
+                    and self.last_token == 'async' and not self.context.newline))
             self._signature = self.last_token not in ('=', ':')
+            self._arrow_only_signature = confirmed_arrow or not self._signature or (
+                self.last_token == 'async' and self.last_tokens == '='
+                and not self.holds_members)
             if not self.started_function:
                 # When last_tokens is '=' we're in a field assignment
                 # pattern (field = () => {}), so use function_name which
@@ -165,8 +190,31 @@ class JavaScriptObjectsMixin:
                 return True
         return False
 
+    _class_expression_roles = None
+
+    def _remember_class_role(self):
+        if not hasattr(self.context, 'closed_class_expression'):
+            return
+        if self._class_expression_roles is None:
+            self._class_expression_roles = []
+        previous = self._prev_token
+        self._class_expression_roles.append(
+            self._expression_body or previous in _CLASS_EXPRESSION_PREFIXES
+            or previous in ('return', 'throw', 'yield') and not self.context.newline)
+
     def read_object(self):
+        roles = self._class_expression_roles
+        class_expression = False
+        if roles:
+            if self._class_body_pending:
+                # A base class expression can leave the derived header open.
+                class_expression = roles.pop() and not roles
+            else:
+                roles.clear()
+
         def callback(summary):
+            if class_expression:
+                self.context.closed_class_expression = True
             self._pending_bindings = summary
             self.next(self._state_global)
 
@@ -179,12 +227,18 @@ class JavaScriptObjectsMixin:
         object_reader._async_seen = self._async_seen
         self._static_seen = False
         self._async_seen = False
+        if object_reader.as_class and self.as_namespace:
+            object_reader.as_namespace_class = True
+        return object_reader
 
     def _opens_members(self):
         """Whether the '{' just read holds members, `x = {` or a class
         body, and not statements, `finally {`."""
         previous = self.last_token
         if self._class_body_pending:
+            return True
+        if (previous == 'await' and self._prev_token == 'await'
+                and getattr(self.context.current_function, 'javascript_async_body', False)):
             return True
         if previous is None:
             # A group's first token, `f({`, but in a block, `finally { {`.
@@ -193,9 +247,9 @@ class JavaScriptObjectsMixin:
             # A value, `{ a: {`, but in a block, `finally { label: {`.
             return self.holds_members
         if previous == '/':
-            # The end of a regular expression can be a token of its own,
-            # `"" + /a/` + line break + `{`.  Nothing divides by an object.
-            return False
+            # Division takes an object across a line break unless the
+            # slash can close a split regex literal on its own line.
+            return not (self.context.newline and self._slash_can_close_literal)
         if self.context.newline and (
                 previous == '!' or previous[0].isalpha() or previous[0] in '_$'):
             # A "{" that starts a line after a word or a '!' is almost always
@@ -205,39 +259,6 @@ class JavaScriptObjectsMixin:
             return False
         # The token of a regular expression starts with a space.
         return opens_object(previous.lstrip())
-
-    def _read_quoted_property_group(self):
-        """Collect possible parameters while the group reads expressions."""
-        group = self.__class__(self.context)
-        group._call_group = True
-        parameters = []
-        formals = group._property_formals = JavaScriptBindings(')', parameters=parameters)
-        owner = self.context.current_function
-        complexity = owner.cyclomatic_complexity
-        quoted = None
-        if hasattr(self.context, 'quoted_formals'):
-            quoted = self.context.quoted_formals = QuotedFormals()
-
-        def after_group(token):
-            if token in ('=>', ':'):
-                self._pending_bindings = BindingSummary(
-                    formals.defaults - group._confirmed_binding_defaults,
-                    owner.cyclomatic_complexity - complexity, 0, parameters,
-                    quoted_formals=quoted)
-            elif quoted is not None:
-                quoted.resolved = True
-            if token == ':':
-                self.next(self._state_global)
-                self._consume_type_annotation()
-                return
-            self.next(self._state_global, token)
-
-        def close_group():
-            if quoted is not None:
-                quoted.closed = True
-            self.next(after_group)
-
-        self.sub_state(group, close_group)
 
     def _collect_computed_name(self):
         # Collect tokens between [ and its ]
@@ -259,6 +280,9 @@ class JavaScriptObjectsMixin:
             tokens.append(token)
             return False
         self.next(collect)
+
+    as_namespace = False
+    as_namespace_class = False
 
     def _to_camel_case(self, s):
         # Simple camelCase conversion for test case

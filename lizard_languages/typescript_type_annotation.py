@@ -8,14 +8,23 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     NON_GENERIC_TYPES = frozenset((
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
+
+    @property
+    def in_type_literal(self):
+        return '}' in self._brackets
+
     BRACKETS = {'(': ')', '[': ']', '{': '}', '<': '>', '${': '}'}
     END_TOKENS = frozenset(('=', ';', ')', ']', '}', ',', '=>',
                             '||', '&&', '??', '?', ':', '+', '-', '*', '/',
                             '%', '**', '==', '===', '!=', '!==', '>', '>=', '<=',
                             'instanceof', 'in', '^'))
 
-    def __init__(self, context):
+    def __init__(self, context, chained_assertions=False, property_arrow_return=False,
+                 return_annotation=False):
         super().__init__(context)
+        self._chained_assertions = chained_assertions
+        self._property_arrow_return = property_arrow_return
+        self._return_annotation = return_annotation
         self.saved_token = None
         self._brackets = []
         self._expect_type = True
@@ -29,6 +38,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._qualified_type = False
         self._reference_parenthesis = False
 
+    @property
+    def owns_return_type_question(self):
+        return self._property_arrow_return and (self._brackets or self._conditional_type)
+
     def _state_global(self, token):
         if token.isspace():
             self._line_break |= '\n' in token
@@ -36,6 +49,12 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         newline = self._line_break or self.context is not None and self.context.newline
         self._line_break = False
         brackets = self._brackets
+        if (token == '?' and self.context is not None
+                and (getattr(token, 'is_optional', False)
+                     or self._return_annotation and (brackets or self._conditional_type))
+                and not getattr(token, 'is_member_name', False)):
+            # Undo the charge only for type punctuation counted by condition_counter.
+            self.context.add_condition(-1)
         if brackets:
             if len(brackets) == 1:
                 if self._parenthesis_first is None:
@@ -71,6 +90,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                                             and not self._reference_parenthesis
                                             and self._parenthesis_first != '(')
             return
+        if (self._qualified_type and self._chained_assertions
+                and token.replace('$', '_').isidentifier()):
+            # A property name after a dot can be a type keyword.
+            self._qualified_type = False
+            return
         if (newline and not self._expect_type
                 and token not in ('extends', 'is', 'in', 'as')
                 and starts_statement(token)):
@@ -91,6 +115,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._expect_type = True
         elif token == '-' and self._expect_type:
             return
+        elif (token == 'satisfies' and self._chained_assertions
+              and not self._expect_type):
+            self._expect_type = True
+            self._function_arrow = False
         elif (token in self.END_TOKENS
               or token == '{' and not self._expect_type
               or token == '<' and self._closed_type and not self._expect_type):

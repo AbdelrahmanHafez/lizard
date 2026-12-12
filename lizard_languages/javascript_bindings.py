@@ -12,16 +12,7 @@ BindingEvent = namedtuple('BindingEvent', [
 ])
 BindingSummary = namedtuple('BindingSummary', [
     'defaults', 'expression_complexity', 'confirmed_defaults', 'full_parameters',
-    'quoted_formals',
-], defaults=(None,))
-
-
-class QuotedFormals:
-    """A property value whose group can become an arrow's parameters."""
-
-    closed = False
-    resolved = False
-    function = None
+])
 
 
 class BindingFrame:
@@ -52,6 +43,13 @@ class JavaScriptBindings:
         self._generic_depth = 0
 
     @property
+    def in_type_literal(self):
+        """Check braces in a parameter annotation before its default value."""
+        return (self._in_parameter_type and not self._frames[0].initializing
+                and (any(frame.closing == '}' for frame in self._frames[1:])
+                     or '}' in self._expression_brackets))
+
+    @property
     def in_expression(self):
         return bool(self._frames) and (
             self._frames[-1].initializing or bool(self._expression_brackets))
@@ -63,6 +61,11 @@ class JavaScriptBindings:
     @property
     def at_root(self):
         return len(self._frames) == 1 and not self._expression_brackets
+
+    @property
+    def in_object_pattern(self):
+        return (self._frames[-1].closing == '}' and not self._in_parameter_type
+                and not self.in_expression)
 
     def read_token(self, token, report=True):
         if not self._frames:
@@ -153,15 +156,11 @@ class JavaScriptBindingsMixin:
         self._pending_bindings = None
         if not pending:
             return
-        if pending.quoted_formals is not None and token not in ('=>', ':'):
-            pending.quoted_formals.resolved = True
         if token in ('=', 'of', 'in'):
             if self._binding_candidate:
                 self._confirmed_binding_defaults += pending.defaults
             else:
                 self.context.add_condition(pending.defaults)
-                if self._property_formals:
-                    self._confirmed_binding_defaults += pending.defaults
         elif token in ('=>', ':'):
             self._pending_bindings = pending
         else:
@@ -194,16 +193,11 @@ class JavaScriptBindingsMixin:
     def _push_arrow_function(self):
         pending = self._pending_bindings
         self._pending_bindings = None
-        quoted = pending.quoted_formals if pending else None
-        if quoted is not None:
-            quoted.resolved = True
         if self.started_function:
             return
         if pending:
             self.context.add_condition(-pending.expression_complexity)
         self._push_function_to_stack()
-        if quoted is not None:
-            quoted.function = self.context.current_function
         if pending:
             self.context.current_function.full_parameters = pending.full_parameters
             self.context.add_condition(pending.defaults + pending.expression_complexity)
