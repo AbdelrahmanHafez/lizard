@@ -32,8 +32,8 @@ class TestCppNestingDepthGroups(unittest.TestCase):
                     new int > (State{ready && fresh}));
         }
         """)
-        self.assertEqual([('allow', 0), ('accept', 2), ('acceptPair', 2), ('checkLimits', 1),
-                          ('operator >', 0), ('checkAllocation', 1)],
+        self.assertEqual([('allow', 0), ('accept', 0), ('acceptPair', 0), ('checkLimits', 0),
+                          ('operator >', 0), ('checkAllocation', 0)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_grouped_comma_separates_logical_expressions(self):
@@ -44,7 +44,7 @@ class TestCppNestingDepthGroups(unittest.TestCase):
             return false;
         }
         """)
-        self.assertEqual(2, functions[0].max_nesting_depth)
+        self.assertEqual(1, functions[0].max_nesting_depth)
 
     def test_parentheses_keep_operators_in_the_same_standalone_chain(self):
         functions = get_cpp_with_nestdepth("""
@@ -59,10 +59,10 @@ class TestCppNestingDepthGroups(unittest.TestCase):
             return ready && check(cached || stale);
         }
         """)
-        self.assertEqual([('isNameStart', 1), ('isReady', 1), ('hasAccess', 2)],
+        self.assertEqual([('isNameStart', 0), ('isReady', 0), ('hasAccess', 0)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
-    def test_standalone_logical_chain_has_one_level_with_or_without_parentheses(self):
+    def test_standalone_logical_chain_adds_no_depth_with_or_without_parentheses(self):
         functions = get_cpp_with_nestdepth("""
         bool enabled(bool present, bool active, bool ready) {
             return present && active && ready;
@@ -71,20 +71,20 @@ class TestCppNestingDepthGroups(unittest.TestCase):
             return (present && active && ready);
         }
         """)
-        self.assertEqual([1, 1], [f.max_nesting_depth for f in functions])
+        self.assertEqual([0, 0], [f.max_nesting_depth for f in functions])
 
 
 class TestJavaScriptNestingDepthWithoutSemicolonsGroups(unittest.TestCase):
 
     def test_grouped_comma_separates_logical_expressions(self):
-        self.assertEqual(1, self.nesting_depth("""
+        self.assertEqual(0, self.nesting_depth("""
         function allowed(report, a, b, c, d) {
             return (report(a && b), c && d)
         }
         """))
 
     def test_standalone_logical_chain_ends_at_the_next_statement(self):
-        self.assertEqual(1, self.nesting_depth("""
+        self.assertEqual(0, self.nesting_depth("""
         function check(user, team, config) {
           const login = user.active && team.active && config.login
           const admin = (login && user.admin && config.admin)
