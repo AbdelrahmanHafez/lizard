@@ -14,9 +14,9 @@ from .token_pattern import compiled_token_pattern, tokens_from_matches
 # Rust punctuation is ASCII. U+200E and U+200F are whitespace in Rust.
 _NON_ASCII_IDENTIFIER_CHAR = r'[^\x00-\x7f\s\u200e\u200f]'
 _RAW_STRING_TOKEN = (
-    # Reject prefixes within names and suffixes, including raw C suffixes.
-    r'''|(?=[br])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
-    r'b?r(?P<rust_raw_hashes>#{0,255})"[^"]*'
+    # Raw text, byte and C strings. Reject prefixes within names and suffixes.
+    r'''|(?=[bcr])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')'
+    r'[bc]?r(?P<rust_raw_hashes>#{0,255})"[^"]*'
     r'(?:"(?!(?P=rust_raw_hashes))[^"]*)*"(?P=rust_raw_hashes)'
     r'(?:(?:[A-Za-z_]|' + _NON_ASCII_IDENTIFIER_CHAR +
     r')(?:[A-Za-z_0-9]|' + _NON_ASCII_IDENTIFIER_CHAR + r')*)?'
@@ -48,6 +48,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
     def generate_tokens(source_code, addition='', token_class=None):
         addition = (
             (_MACRO_HASH_TOKEN if '#' in source_code else '') +
+            r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
@@ -132,11 +133,6 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
             self.br_count += 1
         elif token in (']', ')') and self.br_count:
             self.br_count -= 1
-        elif token[0] == '#' or (token[0] == '"' and self.last_token in ('r', 'br', 'cr')):
-            # The tokenizer can hide delimiters around raw strings. With
-            # an incomplete signature, keep looking for the body.
-            self.br_count = 0
-            self.next(super()._expect_function_impl)
         elif token == ';' and not self.br_count:
             self._fold_signature()
             if not self._forgive_enclosing:
@@ -525,7 +521,7 @@ def _raw_c_boundaries_agree(source, start):
 
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
-_RAW_STRING = re.compile(r'b?r(#*)"')
+_RAW_STRING = re.compile(r'[bc]?r(#*)"')
 
 
 def _flatten_nested_comments(source):
@@ -561,7 +557,7 @@ def _flatten_nested_comments(source):
             i = j
             continue
         elif source[i] == '"' or (
-                source[i] in 'br' and (i == 0 or not (
+                source[i] in 'bcr' and (i == 0 or not (
                     source[i - 1].isalnum() or source[i - 1] == '_'))
                 and _RAW_STRING.match(source, i)):
             raw = _RAW_STRING.match(source, i) if source[i] != '"' else None
