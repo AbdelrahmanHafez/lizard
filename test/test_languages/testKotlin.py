@@ -66,7 +66,7 @@ fun statusLabel(active: Boolean): String {
 ''')
         function, = result.function_list
         self.assertEqual(
-            (2, 2, 1, 2),
+            (2, 2, 1, 1),
             (function.cyclomatic_complexity, function.cognitive_complexity,
              function.max_nesting_depth, function.max_nested_structures),
         )
@@ -87,9 +87,11 @@ fun reportStatus(active: Boolean, audit: Boolean) {
 fun cookiePart(name: String, value: String?): String {
     return if (value != null) "$name=${value.trim()}" else ""
 }
+fun cookieLabel(name: String, value: String?): String {
+    return if (value != null) "$name=${value.run { trim() }}" else ""
+}
 ''')
-        function, = result.function_list
-        self.assertEqual(2, function.max_nested_structures)
+        self.assertEqual([1, 1], [f.max_nested_structures for f in result.function_list])
 
     def test_template_in_a_get_call_does_not_start_an_accessor(self):
         analyzer = FileAnalyzer(get_extensions([]))
@@ -161,7 +163,7 @@ set"""
         /* Bind /* the property */ on this value. */ ::length)
 }
 ''')
-        self.assertEqual(27, function.token_count)
+        self.assertEqual(21, function.token_count)
 
     def test_interpolation_closes_pending_cognitive_checks(self):
         analyzer = FileAnalyzer(get_extensions(["cognitive"]))

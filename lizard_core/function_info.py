@@ -32,7 +32,6 @@ class Namespace(Nesting):  # pylint: disable=R0903
 
 
 class FunctionInfo(Nesting):  # pylint: disable=R0902
-    _declared_parameter_names = None
 
     def __init__(self, name, filename, start_line=0, ccn=1):
         self.cyclomatic_complexity = ccn
@@ -43,6 +42,7 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
         self.start_line = start_line
         self.end_line = start_line
         self.full_parameters = []
+        self._parameter_names = None
         self.filename = filename
         self.top_nesting_level = -1
         self.fan_in = 0
@@ -69,9 +69,8 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
 
     @property
     def parameter_count(self):
-        if self._declared_parameter_names is not None:
-            return len(self._declared_parameter_names)
-
+        if self._parameter_names is not None:
+            return len(self._parameter_names)
         # Binding patterns can occupy formal slots without introducing names.
         return sum(
             bool(_PARAMETER_NAME.search(parameter))
@@ -80,9 +79,8 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
 
     @property
     def parameters(self):
-        if self._declared_parameter_names is not None:
-            return list(self._declared_parameter_names)
-
+        if self._parameter_names is not None:
+            return list(self._parameter_names)
         # Exclude empty tokens as parameters. These can occur in languages
         # allowing a trailing comma on the last parameter in an function
         # argument list.
@@ -91,10 +89,6 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
         # - a type annotation given after a ':'
         matches = map(_PARAMETER_NAME.search, self.full_parameters)
         return [m.group(1) for m in matches if m]
-
-    def record_parameter_names(self, names):
-        """Keep names read from declaration syntax."""
-        self._declared_parameter_names = tuple(names)
 
     @property
     def length(self):
@@ -110,9 +104,32 @@ class FunctionInfo(Nesting):  # pylint: disable=R0902
                 self.long_name += ' '
         self.long_name += app
 
-    def add_parameter(self, token):
+    def record_parameter_names(self, names):
+        """Keep the names read from a complete declaration."""
+        self._parameter_names = list(names)
+
+    def add_parameter(self, token, name=None):
+        if name is not None:
+            if self._parameter_names is None:
+                self._parameter_names = []
+            if self.full_parameters:
+                self.add_to_long_name(" ,")
+            self.add_to_long_name(" " + token)
+            self.full_parameters.append(token)
+            self._parameter_names.append(name)
+            return
         self.add_to_long_name(" " + token)
         self._append_parameter(self.full_parameters, token)
+
+    def add_parameter_declaration(self, name, declaration):
+        if self._parameter_names is None:
+            self._parameter_names = []
+        if self.full_parameters:
+            self.add_to_long_name(", " + declaration)
+        else:
+            self.add_to_long_name(declaration)
+        self.full_parameters.append(declaration)
+        self._parameter_names.append(name)
 
     @staticmethod
     def _append_parameter(parameters, token):
