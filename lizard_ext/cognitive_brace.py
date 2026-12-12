@@ -167,7 +167,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             frames.pop()
 
     def _statement_end(self):
-        """A ';' at bracket depth 0 finishes the braceless bodies around it."""
+        """Finish the braceless bodies around a statement boundary."""
         self._pop_ternaries()
         state = self.state
         frames = state.frames
@@ -280,5 +280,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         self._block_closed()
 
     def _semicolon(self):
-        if not self.state.pdepth:
-            self._statement_end()
+        state = self.state
+        if state.pdepth:
+            if not self.track_ternary_arms or not state.frames:
+                return
+            frame = state.frames[-1]
+            if frame.pdepth != state.pdepth or frame.depth != state.depth:
+                return
+        self._statement_end()
