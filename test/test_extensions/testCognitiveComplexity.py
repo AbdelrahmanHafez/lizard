@@ -395,6 +395,39 @@ class TestCppNesting(unittest.TestCase):
 
                 self.assertEqual([5, 0], cogc("cache.c", source))
 
+    def test_expression_brace_keeps_the_enclosing_braceless_if(self):
+        for operand in ("Defaults{10}.value", "[=] { return 10; }()"):
+            with self.subTest(operand=operand):
+                source = f"""struct Defaults {{ int value; }};
+                    int normalize(int);
+                    int choose(bool enabled, bool cached) {{
+                        return normalize([=] {{
+                            int value = 0;
+                            if (enabled)
+                                value = {operand} + (cached ? 2 : 3);
+                            return value;
+                        }}());
+                    }}
+                    int next() {{ return 7; }}
+                """
+
+                self.assertEqual([5, 0], cpp(source))
+
+    def test_compound_literal_keeps_the_enclosing_braceless_if(self):
+        source = """struct Defaults { int value; };
+            int choose(int enabled, int cached) {
+                return ({
+                    int value = 0;
+                    if (enabled)
+                        value = (struct Defaults){10}.value + (cached ? 2 : 3);
+                    value;
+                });
+            }
+            int next(void) { return 7; }
+        """
+
+        self.assertEqual([3, 0], cogc("cache.c", source))
+
     def test_qualified_template_argument_is_not_a_bracket_digraph(self):
         code = """
             struct Policy {};
