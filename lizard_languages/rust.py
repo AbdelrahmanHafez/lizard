@@ -20,7 +20,7 @@ _RAW_LITERAL_BODY = (
 )
 _RAW_STRING_TOKEN = (
     # Reject prefixes within names and suffixes, including raw C suffixes.
-    r'''|(?=[br])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')b?r' +
+    r'''|(?=[bcr])(?<![A-Za-z0-9_'"#])(?<!''' + _NON_ASCII_IDENTIFIER_CHAR + r')[bc]?r' +
     _RAW_LITERAL_BODY
 )
 _RAW_DOC_LITERAL = re.compile(r'(?:cr|(?<=#)b?r)' + _RAW_LITERAL_BODY)
@@ -53,6 +53,7 @@ class RustReader(CodeReader, CCppCommentsMixin):
             token_class = _rust_token_text
         addition = (
             (_MACRO_HASH_TOKEN if '#' in source_code else '') +
+            r"|(?:r#\w+)"  # raw identifiers, before '#' can start a macro
             # char literals, before lifetimes, which also start with `'`
             r"|(?:'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])')"
             r"|(?:'\w+\b)")  # lifetimes, labels
@@ -277,7 +278,7 @@ class RustStates(GoLikeStates):  # pylint: disable=R0903
 
 _CHAR_LITERAL = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^'\\\n])'")
-_RAW_STRING = re.compile(r'b?r(#*)"')
+_RAW_STRING = re.compile(r'[bc]?r(#*)"')
 
 
 def _flatten_nested_comments(source):
@@ -313,7 +314,7 @@ def _flatten_nested_comments(source):
             i = j
             continue
         elif source[i] == '"' or (
-                source[i] in 'br' and (i == 0 or not (
+                source[i] in 'bcr' and (i == 0 or not (
                     source[i - 1].isalnum() or source[i - 1] == '_'))
                 and _RAW_STRING.match(source, i)):
             raw = _RAW_STRING.match(source, i) if source[i] != '"' else None
