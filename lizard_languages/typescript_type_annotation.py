@@ -57,6 +57,11 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     NON_GENERIC_TYPES = frozenset((
         'any', 'unknown', 'never', 'number', 'bigint', 'boolean', 'string',
         'symbol', 'object', 'void', 'undefined', 'null', 'this', 'true', 'false'))
+
+    @property
+    def in_type_literal(self):
+        return '}' in self._brackets
+
     BRACKETS = {'(': ')', '[': ']', '{': '}', '<': '>', '${': '}'}
     CLOSERS = frozenset(BRACKETS.values())
     END_TOKENS = frozenset(('=', ';', ')', ']', '}', ',', '=>',
@@ -66,14 +71,19 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
 
     _class_abstract_prefix = False
 
-    def __init__(self, context, return_type=False, class_member=False, runtime_assertion=False):
+    def __init__(self, context, chained_assertions=False, property_arrow_return=False,
+                 return_annotation=False, runtime_assertion=False, class_member=False):
         super().__init__(context)
+        self._chained_assertions = chained_assertions
+        self._property_arrow_return = property_arrow_return
+        self._return_annotation = return_annotation
         self.runtime_assertion = runtime_assertion
         self.saved_token = None
         self._brackets = []
         self._expect_type = True
         self._function_arrow = False
         self._parenthesis_first = None
+        self._parenthesis_parameter_type = False
         self._conditional_type = False
         self._conditional_questions = 0
         self._line_break = False
@@ -81,9 +91,13 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         self._qualified_type = False
         self._reference_parenthesis = False
         self._class_member = class_member
-        self._predicate_subject = None if return_type else False
+        self._predicate_subject = None if return_annotation else False
         self._assertion_subject = False
         self._assertion_predicate = False
+
+    @property
+    def owns_return_type_question(self):
+        return self._property_arrow_return and (self._brackets or self._conditional_type)
 
     def _state_global(self, token):
         if token.isspace():
@@ -96,11 +110,34 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 self._expect_type and not (self._qualified_type or self._assertion_subject)
                 and self.last_token not in ('typeof', 'keyof', 'readonly', 'unique', 'infer'))
         brackets = self._brackets
+        if (token == '?' and self.context is not None
+                and (getattr(token, 'is_optional', False)
+                     or self._return_annotation and (brackets or self._conditional_type))
+                and not getattr(token, 'is_member_name', False)):
+            # Undo the charge only for type punctuation counted by condition_counter.
+            self.context.add_condition(-1)
         if brackets:
-            if self._parenthesis_first is None and len(brackets) == 1:
-                # A parenthesized function type groups its own arrow; the
-                # arrow after the group belongs to the runtime signature.
-                self._parenthesis_first = token
+            if len(brackets) == 1:
+                if self._parenthesis_first is None:
+                    # Literal and generic callable types cannot begin
+                    # the parameter list of an ungrouped function type.
+                    first = token[:1]
+                    if (first in ('"', "'", '`', '<') or first.isdigit()
+                            or token in ('-', 'true', 'false', 'null')):
+                        self._parenthesis_first = '('
+                    else:
+                        self._parenthesis_first = token
+                elif brackets[-1] == ')':
+                    if token == ':':
+                        self._parenthesis_parameter_type = True
+                    elif (not self._parenthesis_parameter_type
+                          and (token in ('|', '&', '[', '.', 'extends')
+                               or token.startswith('<')
+                               or self._parenthesis_first in (
+                                   'keyof', 'typeof', 'readonly', 'unique', 'infer')
+                               and token.isidentifier())):
+                        # A grouped type has no parameter list for an arrow.
+                        self._parenthesis_first = '('
             if token in self.BRACKETS:
                 brackets.append(self.BRACKETS[token])
             elif token == brackets[-1]:
@@ -116,7 +153,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             return
         if self._predicate_subject is not False and self._consume_predicate_prefix(token, newline):
             return
-        if newline and not (self._expect_type or self._qualified_type) and self._ends_line(token):
+        if newline and self.ends_before_line_token(token):
             self.saved_token = token
             self.statemachine_return()
             return
@@ -138,6 +175,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
             self._expect_type = True
         elif token == '-' and self._expect_type:
             return
+        elif (token == 'satisfies' and self._chained_assertions
+              and not self._expect_type):
+            self._expect_type = True
+            self._function_arrow = False
         elif (token in self.END_TOKENS
               or token == '{' and not self._expect_type
               or token == '<' and self._closed_type and not self._expect_type):
@@ -149,6 +190,7 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
                 and not (self._class_member and self.last_token == 'new'))
             brackets.append(self.BRACKETS[token])
             self._parenthesis_first = None if token == '(' else token
+            self._parenthesis_parameter_type = False
             self._function_arrow = False
         else:
             first = token[:1]
@@ -192,6 +234,8 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
         return False
 
     def _ends_line(self, token):
+        if self.runtime_assertion and token in ('as', 'is'):
+            return token == 'as' or not self._assertion_predicate
         if self._class_member:
             if token == 'new' and self._class_abstract_prefix and self.last_token == 'abstract':
                 return False
@@ -211,6 +255,10 @@ class TypeScriptTypeAnnotationStates(CodeStateMachine):
     def has_complete_type(self):
         return not (self._expect_type or self._conditional_type
                     or self._conditional_questions or self._qualified_type)
+
+    def ends_before_line_token(self, token):
+        return (not self._brackets and self.has_complete_type()
+                and self._ends_line(token))
 
     def mismatched_closer(self, token):
         return (self._brackets and token in self.CLOSERS
