@@ -392,22 +392,23 @@ class TestCppNesting(unittest.TestCase):
         """))
 
     def test_unqualified_operator_comma_keeps_a_nested_false_arm_in_headers(self):
-        code = """struct Cache {};
+        code = """struct Cache {{}};
             bool operator,(Cache, Cache);
             using Compare = bool (*)(Cache, Cache);
-            int choose(bool ready, Compare compare) {
-                return ready ? 1 : compare == &operator, ? 2 : 3;
-            }
-            int next() { return 7; }
+            int choose(bool ready, Compare compare) {{
+                return ready ? 1 : {comparison} ? 2 : 3;
+            }}
+            int next() {{ return 7; }}
         """
-        for filename in ("cache.h", "cache.cpp"):
-            with self.subTest(filename=filename):
-                functions = analyze(filename, code).function_list
+        for filename in ("cache.h", "cache.cpp", "cache.C"):
+            for comparison in ("compare == &operator,", "&operator, == compare"):
+                with self.subTest(filename=filename, comparison=comparison):
+                    functions = analyze(filename, code.format(comparison=comparison)).function_list
 
-                self.assertEqual([('choose', 4, 6, 3, 3), ('next', 7, 7, 1, 0)], [
-                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
-                     f.cognitive_complexity) for f in functions
-                ])
+                    self.assertEqual([('choose', 4, 6, 3, 3), ('next', 7, 7, 1, 0)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+                         f.cognitive_complexity) for f in functions
+                    ])
 
     def test_c_identifier_named_operator_keeps_its_comma_separator(self):
         for filename in ("cache.c", "cache.h"):
