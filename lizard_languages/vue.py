@@ -24,14 +24,16 @@ _VUE_MARKUP = re.compile(
 _V_PRE_MARKUP = re.compile('|'.join((_MARKUP_COMMENT, _CDATA, _MARKUP_TAG)), re.S)
 _ATTRIBUTE = re.compile(
     r'''([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?''')
-_SCRIPT_END = re.compile(r'</script(?=[\s/>]|\Z)')
+_SCRIPT_END_LOWERCASE = re.compile(r'</script(?=[\s/>]|\Z)')
+_SCRIPT_END = re.compile(r'</(?ai:script)(?=[\t\n\f\r >])')
 # In a script, a closing tag in a string, a comment or a template is text.
 _SCRIPT_TEXT_OR_END = re.compile(
     r'/\*.*?\*/|' + LINE_COMMENT
     + r'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|''' + REGEX_TOKEN
-    + r'|`|' + _SCRIPT_END.pattern, re.S)
+    + r'|`|' + _SCRIPT_END_LOWERCASE.pattern, re.S)
 # Elements of a template that hold only text, as in an HTML parser.
 _TEXT_ELEMENTS = frozenset(('script', 'style', 'textarea', 'title'))
+_SCRIPT_END_TAIL = re.compile(r'[\t\n\f\r ]*>')
 # The blocks of reused source objects (warmed analyzer batches): the same
 # code strings keep their memoized regex marks.
 _BLOCK_CACHE = {}
@@ -128,7 +130,10 @@ def _script_end(source, pos, end_pattern):
     end = end_pattern.search(source, pos)
     if end is None:
         return len(source)
-    stray = _SCRIPT_END.search(source, end.end())
+    # Keep the recovery scan on its original lowercase boundaries.
+    if not source.startswith('</script', end.start()):
+        return end.start()
+    stray = _SCRIPT_END_LOWERCASE.search(source, end.end())
     if stray is None or source.find('<script', end.end(), stray.start()) >= 0:
         return end.start()
     while True:
@@ -138,6 +143,11 @@ def _script_end(source, pos, end_pattern):
         token = match.group()
         if token.startswith('</'):
             return match.start()
+        if token.startswith('//') and '</script' in token:
+            # The markup end tag can close the script on the comment line.
+            for tag in re.finditer(r'</script', token):
+                if _SCRIPT_END_TAIL.match(source, match.start() + tag.end()):
+                    return match.start() + tag.start()
         if token == '`':
             pos, expressions = _template_end(source, match.start())
             if expressions is None:
