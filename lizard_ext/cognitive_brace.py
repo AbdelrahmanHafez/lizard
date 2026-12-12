@@ -84,11 +84,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                     state.pending += 1
                     return
             state.logical.pop(state.pdepth, None)
+        # Count digraph brackets while keeping their spelling for the lambda scan.
+        bracket = token
         if self.track_ternary_arms and token.startswith(('<', ':')):
-            token = self.reader.bracket_digraph_spelling(token) or token
-        if token in ('(', '['):
+            bracket = self.reader.bracket_digraph_spelling(token) or token
+        if bracket in ('(', '['):
             self._open_bracket()
-        elif token in (')', ']'):
+        elif bracket in (')', ']'):
             self._close_bracket()
             self._pop_expression_frames()
         if state.lambda_scan is not None or token in self.lambda_triggers:
