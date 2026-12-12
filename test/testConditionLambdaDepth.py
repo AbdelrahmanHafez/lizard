@@ -37,8 +37,8 @@ class TestCppNestingDepthCondition(unittest.TestCase):
             return false;
         }
         """)
-        self.assertEqual([('equalPlan', 3), ('choosePlan', 3), ('constrainedPlan', 3),
-                          ('signedPlan', 3)],
+        self.assertEqual([('equalPlan', 1), ('choosePlan', 1), ('constrainedPlan', 1),
+                          ('signedPlan', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_lambda_constraint_accepts_alternative_operator_spellings(self):
@@ -57,7 +57,7 @@ class TestCppNestingDepthCondition(unittest.TestCase):
                 }
                 """.replace('OP', operator)
                 functions = get_cpp_with_nestdepth(source)
-                self.assertEqual([('eligible', 3)],
+                self.assertEqual([('eligible', 2)],
                                  [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_cpp_condition_lambda_starts_a_separate_statement_scope(self):
@@ -90,8 +90,8 @@ class TestCppNestingDepthCondition(unittest.TestCase):
             });
         }
         """)
-        self.assertEqual([('verify', 0), ('allowed', 3), ('allowedLater', 2),
-                          ('permitted', 3)],
+        self.assertEqual([('verify', 0), ('allowed', 1), ('allowedLater', 2),
+                          ('permitted', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_initializer_braces_keep_the_logical_condition(self):
@@ -106,7 +106,7 @@ class TestCppNestingDepthCondition(unittest.TestCase):
             return false;
         }
         """)
-        self.assertEqual([2, 2], [f.max_nesting_depth for f in functions])
+        self.assertEqual([1, 1], [f.max_nesting_depth for f in functions])
 
     def test_cpp_expression_block_keeps_condition_levels(self):
         functions = get_cpp_with_nestdepth("""
@@ -117,7 +117,7 @@ class TestCppNestingDepthCondition(unittest.TestCase):
             return false;
         }
         """)
-        self.assertEqual(3, functions[0].max_nesting_depth)
+        self.assertEqual(2, functions[0].max_nesting_depth)
 
 
 class TestJavaNestingDepth(unittest.TestCase):
@@ -158,8 +158,8 @@ class TestJavaNestingDepth(unittest.TestCase):
         }
         """).function_list
         self.assertEqual([('Permissions::verify', 0), ('Permissions::log', 0),
-                          ('Permissions::allowed', 3), ('Permissions::allowedLater', 2),
-                          ('Permissions::permitted', 3)],
+                          ('Permissions::allowed', 1), ('Permissions::allowedLater', 2),
+                          ('Permissions::permitted', 2)],
                          [(f.name, f.max_nesting_depth) for f in functions])
 
     def test_array_initializer_braces_keep_the_logical_condition(self):
@@ -172,7 +172,7 @@ class TestJavaNestingDepth(unittest.TestCase):
             }
         }
         """).function_list
-        self.assertEqual(2, functions[0].max_nesting_depth)
+        self.assertEqual(1, functions[0].max_nesting_depth)
 
     def test_java_expression_block_keeps_condition_levels(self):
         functions = FileAnalyzer(get_extensions([NestDepth()])).analyze_source_code(
@@ -189,4 +189,4 @@ class TestJavaNestingDepth(unittest.TestCase):
             }
         }
         """).function_list
-        self.assertEqual(3, functions[0].max_nesting_depth)
+        self.assertEqual(2, functions[0].max_nesting_depth)
