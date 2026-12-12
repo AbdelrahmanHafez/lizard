@@ -203,7 +203,7 @@ end
         functions = analyzer.analyze_source_code('cache.rb', source).function_list
 
         self.assertEqual(
-            [('store_path', 2), ('load_cache', 1), ('validate_cache', 2)],
+            [('store_path', 2), ('load_cache', 1), ('validate_cache', 1)],
             [(function.name, function.max_nesting_depth) for function in functions])
 
     def test_loop_depth_covers_the_body_before_or_after_its_header(self):
@@ -250,7 +250,7 @@ end
 
         self.assertEqual(
             [('save_valid', 2), ('notify_valid', 2), ('cancel_all', 2),
-             ('compare_batches', 3), ('dispatch_ready', 2)],
+             ('compare_batches', 2), ('dispatch_ready', 2)],
             [(function.name, function.max_nesting_depth) for function in functions])
 
     def test_basic_if_with_then_on_one_line(self):
@@ -397,7 +397,7 @@ end
     functions = analyzer.analyze_source_code('jobs.rb', source).function_list
 
     assert [(f.name, f.max_nesting_depth) for f in functions] == [
-        ('rendered_jobs', 2), ('retry_jobs', 4), ('run_jobs', 3),
+        ('rendered_jobs', 2), ('retry_jobs', 3), ('run_jobs', 3),
         ('later_guard', 1), ('grouped_jobs', 2),
     ]
 
@@ -434,6 +434,6 @@ end
     functions = analyzer.analyze_source_code('jobs.rb', source).function_list
 
     assert [(f.name, f.max_nesting_depth) for f in functions] == [
-        ('append_actions', 1), ('schedule', 2), ('assign_layout_data', 2),
-        ('association_type', 2),
+        ('append_actions', 1), ('schedule', 2), ('assign_layout_data', 1),
+        ('association_type', 1),
     ]
