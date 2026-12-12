@@ -188,14 +188,16 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         """A '}' has just brought the brace depth down to state.depth."""
         state = self.state
         frames = state.frames
+        closed_control_body = False
         while frames and frames[-1].depth > state.depth:
             frame = frames[-1]
             if frame.braced and frame.depth == state.depth + 1 and \
                     frame.kind != 'lambda':
                 frame.closing = True   # this '}' ends its body
+                closed_control_body = True
                 break
             frames.pop()               # lived inside the closed block
-        if state.pdepth and not self.track_ternary_arms:
+        if state.pdepth and not (self.track_ternary_arms and closed_control_body):
             return
         index = len(frames) - 1
         while index >= 0 and frames[index].closing:
