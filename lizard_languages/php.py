@@ -22,7 +22,7 @@ _LABEL_START = r'a-zA-Z_\x80-\U0010ffff'
 _LABEL_CHAR = _LABEL_START + '0-9'
 _DOC_OPENER = (
     rf"""[bB]?<<<[ \t]*(?P<doc_quote>['"]?)(?P<doc_label>[{_LABEL_START}][{_LABEL_CHAR}]*)(?P=doc_quote)"""
-    r"(?:\r\n|[\r\n])"
+    r"[ \t]*(?:\r\n|[\r\n])"
 )
 _INTERPOLATION = r"\{(?=\$)|\$\{"
 _LINE_COMMENT_END = r"[^\r\n]*?(?=\?>|[\r\n]|\Z)"
@@ -118,6 +118,8 @@ class PHPReader(CodeReader, CCppCommentsMixin):
 
     ext = ['php']
     language_names = ['php']
+    nested_structure_keywords = frozenset((
+        'if', 'else', 'for', 'foreach', 'while', 'do', 'try', 'catch', 'switch', 'finally'))
 
     # Separated condition categories
     _control_flow_keywords = {'if', 'elseif', 'for', 'foreach', 'while', 'catch', 'match'}
