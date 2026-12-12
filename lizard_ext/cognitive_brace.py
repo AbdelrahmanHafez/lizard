@@ -22,9 +22,10 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         self.lambda_triggers = _LAMBDA_TRIGGERS[profile.lambda_style]
         self.actions = self._keyword_actions(profile)
         self.track_ternary_arms = reader.language_names[0] in ('cpp', 'objectivec')
-        self.cpp_operator_names = self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith(
-            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
-        self.shared_header = self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith('.h')
+        self.cpp_operator_names = self.track_ternary_arms and reader.cpp_operator_names
+        self.operator_comma_followers = ()
+        if self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith('.h'):
+            self.operator_comma_followers = reader.operator_comma_followers
         if not profile.nesting:
             self._process = self._process_flat
 
@@ -37,15 +38,16 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if token == '?' and getattr(token, 'is_optional', False):
             return
         state = self.state
-        if state.pending_operator_comma:
-            state.pending_operator_comma = False
-            if token != '?':
-                state.logical.pop(state.pdepth, None)
-                self._pop_expression_frames(peer_separator=True, same_brace=True)
         line = self.line
         if line != state.line:
             self._new_line(line)
         if state.pending:
+            if state.pending_operator_comma:
+                state.pending_operator_comma = False
+                state.pending -= 1
+                if token not in self.operator_comma_followers:
+                    state.logical.pop(state.pdepth, None)
+                    self._pop_expression_frames(peer_separator=True, same_brace=True)
             self._resolve_pending(token)
         if _is_word(token):
             self._arm_word(token)
@@ -76,12 +78,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             if self.track_ternary_arms and token in (',', '=') and state.prev == 'operator':
                 if self.cpp_operator_names or state.prev2 == '::':
                     return  # The punctuation belongs to the C++ operator name.
-                if token == ',' and self.shared_header:
-                    # A comma expression in C needs an operand before the '?'.
+                if token == ',' and self.operator_comma_followers:
+                    # The next token can distinguish an operator name in a shared header.
                     state.pending_operator_comma = True
+                    state.pending += 1
                     return
             state.logical.pop(state.pdepth, None)
-        if self.track_ternary_arms:
+        if self.track_ternary_arms and token.startswith(('<', ':')):
             token = self.reader.bracket_digraph_spelling(token) or token
         if token in ('(', '['):
             self._open_bracket()

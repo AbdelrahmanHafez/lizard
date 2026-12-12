@@ -52,6 +52,14 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     language_names = ['cpp', 'c']
     macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
     bracket_digraph_spelling = staticmethod(bracket_digraph_spelling)
+    # These tokens cannot start a C operand after a comma.
+    operator_comma_followers = frozenset(('?', '==', '!='))
+
+    @property
+    def cpp_operator_names(self):
+        filename = self.context.fileinfo.filename
+        return filename.endswith('.C') or filename.lower().endswith(
+            ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
