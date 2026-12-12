@@ -329,6 +329,22 @@ class TestCppNesting(unittest.TestCase):
                 with self.subTest(filename=filename, splice=splice):
                     self.assertEqual([3], cogc(filename, spelling))
 
+    def test_digraph_array_initializer_does_not_open_a_lambda(self):
+        for opening, closing in (("<:", ":>"), ("[", ":>"), ("<\\\n:", ":\\\n>")):
+            with self.subTest(opening=opening, closing=closing):
+                source = f"""int* make_values(bool use_default) {{
+                    return new int{opening}1{closing}{{use_default ? 1 : 0}};
+                }}
+                int next() {{ return 7; }}
+                """
+
+                functions = analyze("values.cpp", source).function_list
+
+                self.assertEqual([("make_values", 2, 1), ("next", 1, 0)], [
+                    (f.name, f.cyclomatic_complexity, f.cognitive_complexity)
+                    for f in functions
+                ])
+
     def test_qualified_template_argument_is_not_a_bracket_digraph(self):
         code = """
             struct Policy {};
