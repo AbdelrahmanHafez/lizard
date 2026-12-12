@@ -62,7 +62,6 @@ work for review, and `--auto-land` selects its automatic landing.
 When the instruction carries an [established start](references/established-start.md),
 retain its identity and accepted publication. Use the named checkout and skip
 the start command. Continue at [checkout setup](#choose-the-execution-location).
-The matched Dashboard admission also skips startup and proceeds to that setup.
 
 Otherwise inspect the backlog before changing plan status, starting
 observation or delegating. For queued work, resolve its selected entry and
@@ -174,7 +173,7 @@ required registration to establish delivery before selecting the next slice.
    when the slice no longer fits. Respect a no-replan stop. When authorized,
    use [slice planning](../dough-slice-planning/SKILL.md) for remaining work
    and resume as planned execution.
-3. Prepare proof and delegate. Apply [proof ownership](../dough-story-refinement/references/planning.md#own-executable-proof)
+3. Prepare proof and delegate. Apply [proof ownership](../dough-story-refinement/references/executable-proof.md)
    before a change invalidates a required baseline. Reuse a matching baseline
    or obtain the necessary observation first. Before choosing test proof or
    authoring tests, use [test entry guidance](references/test-entry-rules.md).
