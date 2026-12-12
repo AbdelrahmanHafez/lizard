@@ -60,6 +60,23 @@ class TestCppIncrements(unittest.TestCase):
     def test_braceless_if_else_if_else(self):
         self.assertEqual([3], cpp("void f() { if (a) x(); else if (b) y(); else z(); }"))
 
+    def test_else_if_keeps_its_depth_after_an_attribute_or_label(self):
+        for prefix in ("", "[[unlikely]]", "retry:"):
+            with self.subTest(prefix=prefix):
+                source = f"""void update(bool a, bool b, bool c, int &x) {{
+                    if (a) ++x;
+                    else {prefix} if (b) {{ if (c) --x; }}
+                }}"""
+
+                self.assertEqual([4], cpp(source))
+
+    def test_statement_expression_ends_an_attributed_if_before_its_sibling(self):
+        source = """int count(bool a, bool b) {
+            return ({ int x = 0; if (a) [[likely]] { ++x; } if (b) ++x; x; });
+        }"""
+
+        self.assertEqual([2], cpp(source))
+
     def test_loops(self):
         self.assertEqual([1], cpp("void f() { for (int i = 0; i < n; i++) x(); }"))
         self.assertEqual([1], cpp("void f() { while (a) x(); }"))
