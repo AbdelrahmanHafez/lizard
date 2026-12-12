@@ -8,10 +8,6 @@ from .cognitive_heads import _BraceHeads
 from .cognitive_profile import _EXPRESSION_BREAKERS, _LAMBDA_TRIGGERS, _is_word
 
 
-_TERNARY_KINDS = ('ternary', 'ternary_true')
-_BRACKET_DIGRAPHS = {'<:': '[', ':>': ']'}
-
-
 class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0904
     """Nesting from braces, parentheses and semicolons (C-like languages).
 
@@ -28,6 +24,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         self.track_ternary_arms = reader.language_names[0] in ('cpp', 'objectivec')
         self.cpp_operator_names = self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith(
             ('.cpp', '.cc', '.cxx', '.hpp', '.hh', '.mm'))
+        self.shared_header = self.track_ternary_arms and reader.context.fileinfo.filename.lower().endswith('.h')
         if not profile.nesting:
             self._process = self._process_flat
 
@@ -40,6 +37,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if token == '?' and getattr(token, 'is_optional', False):
             return
         state = self.state
+        if state.pending_operator_comma:
+            state.pending_operator_comma = False
+            if token != '?':
+                state.logical.pop(state.pdepth, None)
+                self._pop_expression_frames(peer_separator=True, same_brace=True)
         line = self.line
         if line != state.line:
             self._new_line(line)
@@ -56,7 +58,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if frames and frames[-1].closing:
             if self._resolve_closing(token):
                 return
-        if token == ':' and (  # ``?:`` is GNU C's omitted middle operand
+        if token == ':' and not self.track_ternary_arms and (
                 getattr(token, 'is_conditional_colon', False) or
                 not self.profile.tagged_colons and state.prev != '?'):
             self._conditional_alternate()
@@ -74,13 +76,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             if self.track_ternary_arms and token in (',', '=') and state.prev == 'operator':
                 if self.cpp_operator_names or state.prev2 == '::':
                     return  # The punctuation belongs to the C++ operator name.
+                if token == ',' and self.shared_header:
+                    # A comma expression in C needs an operand before the '?'.
+                    state.pending_operator_comma = True
+                    return
             state.logical.pop(state.pdepth, None)
         if self.track_ternary_arms:
-            # The tokenizer keeps splices for physical line counting.
-            spelling = token
-            if '\n' in token and token.startswith(('<\\', ':\\', '<??/', ':??/')):
-                spelling = token[0] + token[-1]
-            token = _BRACKET_DIGRAPHS.get(spelling, token)
+            token = self.reader.bracket_digraph_spelling(token) or token
         if token in ('(', '['):
             self._open_bracket()
         elif token in (')', ']'):
@@ -89,11 +91,11 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if state.lambda_scan is not None or token in self.lambda_triggers:
             if self._scan_lambda(token):
                 return
-        if token == ':' and self.track_ternary_arms:
-            self._ternary_colon()
+        if token == ':' and self.track_ternary_arms and state.prev != '?':
+            self._conditional_alternate()
         if frames:
             top = frames[-1]
-            if top.kind in _TERNARY_KINDS:
+            if top.kind == 'ternary':
                 top = self._top_structure()
             if top is not None and top.phase != BODY and \
                     self._in_head(top, token):
@@ -116,13 +118,13 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         if state.frames and not state.frames[-1].closing:
             top = state.frames[-1]
             if top.phase == BODY and not top.braced:
-                if top.kind in _TERNARY_KINDS and self._head_phase(BRACE_HEAD):
+                if top.kind == 'ternary' and self._head_phase(BRACE_HEAD):
                     return
                 self._statement_end()
 
     def _top_structure(self):
         for frame in reversed(self.state.frames):
-            if frame.kind not in _TERNARY_KINDS:
+            if frame.kind != 'ternary':
                 return frame
         return None
 
@@ -136,46 +138,27 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             self._add(len(self.state.frames))
         else:
             self._structural()
-        kind = 'ternary_true' if self.track_ternary_arms else 'ternary'
-        self._push(kind, BODY)
+        self._push('ternary', BODY)
 
     def _pop_expression_frames(self, peer_separator=False, same_brace=False):
         """End ternaries at a closing bracket or a separator at their depth."""
         state = self.state
         frames = state.frames
-        while frames and frames[-1].kind in _TERNARY_KINDS:
+        preserve_middle = peer_separator and self.track_ternary_arms
+        while frames and frames[-1].kind == 'ternary':
             frame = frames[-1]
             if same_brace and frame.depth != state.depth:
                 break
             if frame.pdepth > state.pdepth or (
                     peer_separator and frame.pdepth == state.pdepth
-                    and frame.kind != 'ternary_true'):
+                    and (not preserve_middle or frame.conditional_alternate)):
                 frames.pop()
             else:
                 break
 
-    def _ternary_colon(self):
-        # End completed conditionals before a false arm, case body,
-        # or Objective-C message argument starts.
-        state = self.state
-        if state.prev == '?':
-            return  # GNU omitted-middle conditional, which we do not count.
-        frames = state.frames
-        keep = len(frames)
-        while keep:
-            frame = frames[keep - 1]
-            if (frame.kind not in _TERNARY_KINDS or frame.pdepth != state.pdepth
-                    or frame.depth != state.depth):
-                break
-            if frame.kind == 'ternary_true':
-                frame.kind = 'ternary'
-                break
-            keep -= 1
-        del frames[keep:]
-
     def _pop_ternaries(self):
         frames = self.state.frames
-        while frames and frames[-1].kind in _TERNARY_KINDS:
+        while frames and frames[-1].kind == 'ternary':
             frames.pop()
 
     def _statement_end(self):
@@ -209,7 +192,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         while index >= 0:              # braceless bodies made of this block
             frame = frames[index]
             if (frame.braced or frame.depth != state.depth or frame.phase != BODY
-                    or (self.track_ternary_arms and frame.kind in _TERNARY_KINDS)):
+                    or (self.track_ternary_arms and frame.kind == 'ternary')):
                 break
             frame.closing = True
             index -= 1
@@ -246,15 +229,20 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         """Close complete conditionals in the current true arm."""
         state = self.state
         frames = state.frames
-        for index in range(len(frames) - 1, -1, -1):
-            frame = frames[index]
+        keep = len(frames)
+        while keep:
+            frame = frames[keep - 1]
             if (frame.kind != 'ternary' or frame.pdepth != state.pdepth
                     or frame.depth != state.depth):
-                return
+                break
             if not frame.conditional_alternate:
-                del frames[index + 1:]
                 frame.conditional_alternate = True
+                del frames[keep:]
                 return
+            keep -= 1
+        if self.track_ternary_arms:
+            # A case label or Objective-C selector can end a false arm.
+            del frames[keep:]
 
     def _bind(self, kinds):
         """Pop the innermost finished frame of the given kinds, and the

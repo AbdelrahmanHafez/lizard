@@ -6,7 +6,7 @@ import re
 import itertools
 from .token_pattern import compiled_token_pattern, tokens_in_span
 from .code_reader import CodeStateMachine, CodeReader
-from .clike_states import CLikeStates
+from .clike_states import CLikeStates, bracket_digraph_spelling
 
 # Raw strings end only at the opening delimiter, which has at most 16 d-chars.
 _CPP_RAW_STRING_TOKEN = (
@@ -51,6 +51,7 @@ class CLikeReader(CodeReader, CCppCommentsMixin):
     ext = ["c", "cpp", "cc", "cxx", "h", "hh", "hpp"]
     language_names = ['cpp', 'c']
     macro_pattern = re.compile(r"#\s*(\w+)\s*(.*)", re.M | re.S)
+    bracket_digraph_spelling = staticmethod(bracket_digraph_spelling)
 
     def __init__(self, context):
         super(CLikeReader, self).__init__(context)
