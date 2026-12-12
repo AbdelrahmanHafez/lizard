@@ -103,7 +103,7 @@ class Promise {
 
     def test_comparison_after_a_member_named_function(self):
         self.assertEqual(
-            [('limit', 3, 2, 1, 0, [['&&', 3], ['match', 3]])],
+            [('limit', 3, 2, 0, 0, [['&&', 3], ['match', 3]])],
             php_metrics("""<?php
 function limit($options, $x) {
     return $options->/* legacy */function < 1 && $x > match ($x) {
@@ -188,14 +188,14 @@ class Permissions {
     }
 }
 """).function_list
-        self.assertEqual([('Permissions::or', 0), ('Permissions::canPublish', 2),
-                          ('Permissions::canEdit', 2),
-                          ('Permissions::canReview', 3), ('Permissions::canApprove', 2)],
+        self.assertEqual([('Permissions::or', 0), ('Permissions::canPublish', 1),
+                          ('Permissions::canEdit', 1),
+                          ('Permissions::canReview', 1), ('Permissions::canApprove', 1)],
                          [(f.name, f.max_nesting_depth) for f in result])
 
     def test_word_operators_count_and_keep_their_case_insensitive_sequences(self):
         self.assertEqual(
-            [('canPublish', 5, 3, 2, 1,
+            [('canPublish', 5, 3, 1, 1,
               [['if', 3], ['&&', 3], ['&&', 3], ['||', 3]])],
             php_metrics("""<?php
 function canPublish($ready, $approved, $verified, $isAdmin) {
@@ -221,7 +221,7 @@ function matchesOne($primary, $fallback) {
     def test_word_operator_names_count_only_when_used_as_operators(self):
         self.assertEqual(
             [('Rule::or', 1, 0, 0, 0, []),
-             ('validate', 2, 1, 1, 0, [['||', 10]])],
+             ('validate', 2, 1, 0, 0, [['||', 10]])],
             php_metrics("""<?php
 class Rule {
     public const AND = 1, OR = 2;
@@ -237,7 +237,7 @@ function validate($rule, $alternative, $value) {
 
     def test_word_operator_next_to_a_qualified_name(self):
         self.assertEqual(
-            [('isReady', 2, 1, 1, 0, [['&&', 3]])],
+            [('isReady', 2, 1, 0, 0, [['&&', 3]])],
             php_metrics(r"""<?php
 function isReady($job) {
     return Or\Rules::matches($job) and \is_readable($job->path);
