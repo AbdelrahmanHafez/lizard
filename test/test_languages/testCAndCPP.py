@@ -46,6 +46,22 @@ class Test_c_cpp_lizard(unittest.TestCase):
         self.assertEqual("fun", result[0].name)
         self.assertEqual("fun( xx oo)", result[0].long_name)
 
+    def test_array_digraph_keeps_the_parameter_name(self):
+        code = "int choose(int array<:2:>, int count) { return count > 0 && array<:0:>; }"
+        control = code.replace("<:", "[").replace(":>", "]")
+        for filename in ("chooser.c", "chooser.h", "chooser.cpp"):
+            with self.subTest(filename=filename):
+                function, = analyze_file.analyze_source_code(filename, code).function_list
+                ordinary, = analyze_file.analyze_source_code(filename, control).function_list
+
+                self.assertEqual(["array", "count"], function.parameters)
+                self.assertEqual(2, function.parameter_count)
+                self.assertEqual(
+                    (ordinary.start_line, ordinary.end_line, ordinary.nloc,
+                     ordinary.cyclomatic_complexity, ordinary.token_count),
+                    (function.start_line, function.end_line, function.nloc,
+                     function.cyclomatic_complexity, function.token_count))
+
     def test_old_style_c_function(self):
         result = get_cpp_function_list("""int fun(param) int praram; {}""")
         self.assertEqual(1, len(result))

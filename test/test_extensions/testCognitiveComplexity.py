@@ -391,15 +391,35 @@ class TestCppNesting(unittest.TestCase):
             }
         """))
 
-    def test_c_identifier_named_operator_keeps_its_comma_separator(self):
-        code = """
-            int select_value(int ready, int operator, int cached) {
-                return (ready ? 1 : operator, cached ? 2 : 3);
+    def test_unqualified_operator_comma_keeps_a_nested_false_arm_in_headers(self):
+        code = """struct Cache {};
+            bool operator,(Cache, Cache);
+            using Compare = bool (*)(Cache, Cache);
+            int choose(bool ready, Compare compare) {
+                return ready ? 1 : compare == &operator, ? 2 : 3;
             }
+            int next() { return 7; }
         """
-        for filename in ("cache.c", "cache.h"):
+        for filename in ("cache.h", "cache.cpp"):
             with self.subTest(filename=filename):
-                self.assertEqual([2], cogc(filename, code))
+                functions = analyze(filename, code).function_list
+
+                self.assertEqual([('choose', 4, 6, 3, 3), ('next', 7, 7, 1, 0)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+                     f.cognitive_complexity) for f in functions
+                ])
+
+    def test_c_identifier_named_operator_keeps_its_comma_separator(self):
+        for filename in ("cache.c", "cache.h"):
+            for expression in ("ready ? 1 : operator",
+                               "ready ? (void)0 : (void)&operator"):
+                with self.subTest(filename=filename, expression=expression):
+                    code = f"""
+                        int select_value(int ready, int operator, int cached) {{
+                            return ({expression}, cached ? 2 : 3);
+                        }}
+                    """
+                    self.assertEqual([2], cogc(filename, code))
 
     def test_label_address_starts_a_ternary_arm(self):
         code = """
