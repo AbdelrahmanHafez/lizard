@@ -161,18 +161,24 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             else:
                 break
 
-    def _pop_ternaries(self):
+    def _pop_ternaries(self, same_statement=False):
         frames = self.state.frames
         while frames and frames[-1].kind == 'ternary':
+            if same_statement and not self._at_statement_depth(frames[-1]):
+                break
             frames.pop()
+
+    def _at_statement_depth(self, frame):
+        state = self.state
+        return frame.depth == state.depth and (
+            not self.track_ternary_arms or frame.pdepth == state.pdepth)
 
     def _statement_end(self):
         """Finish the braceless bodies around a statement boundary."""
-        self._pop_ternaries()
-        state = self.state
-        frames = state.frames
+        self._pop_ternaries(same_statement=self.track_ternary_arms)
+        frames = self.state.frames
         for frame in reversed(frames):
-            if frame.braced or frame.depth != state.depth or \
+            if frame.braced or not self._at_statement_depth(frame) or \
                     frame.phase not in (BODY_PENDING, BODY):
                 break
             frame.phase = BODY
@@ -189,14 +195,14 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                 frame.closing = True   # this '}' ends its body
                 break
             frames.pop()               # lived inside the closed block
-        if state.pdepth:
+        if state.pdepth and not self.track_ternary_arms:
             return
         index = len(frames) - 1
         while index >= 0 and frames[index].closing:
             index -= 1
         while index >= 0:              # braceless bodies made of this block
             frame = frames[index]
-            if (frame.braced or frame.depth != state.depth or frame.phase != BODY
+            if (frame.braced or not self._at_statement_depth(frame) or frame.phase != BODY
                     or (self.track_ternary_arms and frame.kind == 'ternary')):
                 break
             frame.closing = True
@@ -280,11 +286,5 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         self._block_closed()
 
     def _semicolon(self):
-        state = self.state
-        if state.pdepth:
-            if not self.track_ternary_arms or not state.frames:
-                return
-            frame = state.frames[-1]
-            if frame.pdepth != state.pdepth or frame.depth != state.depth:
-                return
-        self._statement_end()
+        if not self.state.pdepth or self.track_ternary_arms:
+            self._statement_end()
