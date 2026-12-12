@@ -382,6 +382,27 @@ class TestCppNesting(unittest.TestCase):
 
                 self.assertEqual([7, 0], cpp(source))
 
+    def test_subscript_lambda_if_block_after_an_attribute_or_label(self):
+        for prefix in ("[[likely]]", "selected:", "selected: [[likely]]"):
+            with self.subTest(prefix=prefix):
+                source = f"""int choose(const int *slots, bool enabled, bool cached) {{
+                    return slots<:1 + [=] {{
+                        int index = 0;
+                        if (enabled) {prefix} {{ ++index; }}
+                        if (cached) ++index;
+                        return index;
+                    }}():>;
+                }}
+                int next() {{ return 7; }}
+                """
+
+                functions = analyze("slots.cpp", source).function_list
+
+                self.assertEqual([("choose", 1, 8, 3, 4), ("next", 9, 9, 1, 0)], [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+                     f.cognitive_complexity) for f in functions
+                ])
+
     def test_statement_expression_keeps_its_enclosing_ternary(self):
         statement = "({ int value = cached ? 1 : 2; value; })"
         for expression in (f"ready ? {statement} : fallback ? 3 : 4",
