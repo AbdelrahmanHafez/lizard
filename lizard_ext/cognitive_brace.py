@@ -103,7 +103,7 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             if top.kind == 'ternary':
                 top = self._top_structure()
             if top is not None and top.phase != BODY and \
-                    self._in_head(top, token):
+                    self._in_head(top, bracket):
                 return
         if token == ',':
             self._pop_expression_frames(peer_separator=True, same_brace=self.track_ternary_arms)
