@@ -345,6 +345,27 @@ class TestCppNesting(unittest.TestCase):
                     for f in functions
                 ])
 
+    def test_subscript_lambda_statements_finish_at_their_bracket_depth(self):
+        bodies = (
+            "if (low) return 1; if (high) return 2; return 0;",
+            "int index = low ? 1 : 2; return high ? index + 1 : index;",
+        )
+        for opening, closing in (("<:", ":>"), ("[", "]")):
+            for body in bodies:
+                with self.subTest(opening=opening, body=body):
+                    source = f"""int choose(const int *slots, bool low, bool high) {{
+                        return slots{opening}1 + [=] {{ {body} }}(){closing};
+                    }}
+                    int next() {{ return 7; }}
+                    """
+
+                    functions = analyze("slots.cpp", source).function_list
+
+                    self.assertEqual([("choose", 1, 3, 3, 4), ("next", 4, 4, 1, 0)], [
+                        (f.name, f.start_line, f.end_line, f.cyclomatic_complexity,
+                         f.cognitive_complexity) for f in functions
+                    ])
+
     def test_qualified_template_argument_is_not_a_bracket_digraph(self):
         code = """
             struct Policy {};
