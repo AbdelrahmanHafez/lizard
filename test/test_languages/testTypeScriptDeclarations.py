@@ -328,7 +328,7 @@ class Registry {
 }
 """
         functions = get_ts_function_list(code)
-        self.assertEqual([('read', 4, 7, 2, 4)], [
+        self.assertEqual([('read', 4, 7, 2, 3)], [
             (f.name, f.start_line, f.end_line, f.parameter_count, f.cyclomatic_complexity)
             for f in functions])
 

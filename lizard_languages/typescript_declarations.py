@@ -47,7 +47,7 @@ class TypeScriptDeclarationsMixin:
         if token == 'function' and getattr(self, '_ts_declare', False):
             # Skip declared function
             self._ts_declare = False
-            # Skip tokens until semicolon or newline
+            self.context.abandon_declaration(begun=False)
 
             def skip_declared_function(t):
                 if t == ';' or self.context.newline:
@@ -120,6 +120,7 @@ class TypeScriptDeclarationsMixin:
                 elif t == '}' and brace_count:
                     brace_count -= 1
                     if brace_count == 0 and interface_started:
+                        self.context.abandon_declaration(begun=False)
                         self.next(self._state_global)
                         return True
                 return False
@@ -130,7 +131,10 @@ class TypeScriptDeclarationsMixin:
         # Track abstract modifier inside class bodies
         if token == 'abstract' and self.as_object:
             self._in_abstract_context = True
+            self.context.abandon_declaration(begun=False)
             return True
+        if token == 'class' and self._class_body_pending:
+            self._remember_class_role()
         return False
 
     def _assertion_operand(self):
@@ -179,10 +183,12 @@ class TypeScriptDeclarationsMixin:
                     self.next(resume or self._state_global)
         self.next(consume)
 
-    def _consume_type_annotation(self, return_type=False, class_member=False, runtime_assertion=False):
+    def _consume_type_annotation(self, chained_assertions=False, runtime_assertion=False,
+                                 property_arrow_return=False, return_annotation=False, class_member=False):
         typeStates = TypeScriptTypeAnnotationStates(
-            self.context, return_type=return_type, class_member=class_member,
-            runtime_assertion=runtime_assertion)
+            self.context, chained_assertions=chained_assertions,
+            runtime_assertion=runtime_assertion, class_member=class_member,
+            property_arrow_return=property_arrow_return, return_annotation=return_annotation)
 
         def callback():
             if typeStates.saved_token:
@@ -273,6 +279,8 @@ class TypeScriptTypeAliasStates(TypeScriptTypeAnnotationStates):
         self._assertion_predicate = False
 
     def _state_global(self, token):
+        if token == '}' and self._brackets[-1:] == ['}']:
+            self.context.abandon_declaration(begun=False)
         if not self._brackets and not token.isspace():
             if not (self._expect_type or self._qualified_type) and self._starts_runtime_expression(token):
                 self.saved_token = token
