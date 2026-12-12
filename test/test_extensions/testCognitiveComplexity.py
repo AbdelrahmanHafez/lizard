@@ -383,7 +383,8 @@ class TestCppNesting(unittest.TestCase):
                 self.assertEqual([7, 0], cpp(source))
 
     def test_subscript_lambda_if_block_after_an_attribute_or_label(self):
-        for prefix in ("[[likely]]", "selected:", "selected: [[likely]]"):
+        for prefix in ("[[likely]]", "selected:", "selected: [[likely]]",
+                       "<:<:likely:>]", "<:<:likely:>:>"):
             with self.subTest(prefix=prefix):
                 source = f"""int choose(const int *slots, bool enabled, bool cached) {{
                     return slots<:1 + [=] {{
