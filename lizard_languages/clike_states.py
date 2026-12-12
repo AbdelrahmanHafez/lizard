@@ -3,11 +3,16 @@
 from .code_reader import CodeStateMachine
 
 
+BRACKET_DIGRAPHS = {'<:': '[', ':>': ']'}
+
+
 def bracket_digraph_spelling(token):
     """Return the bracket for a C digraph token, including a line splice."""
-    if token == '<:' or token.startswith(('<\\', '<??/')) and token.endswith(':'):
+    if len(token) == 2:
+        return BRACKET_DIGRAPHS.get(token)
+    if token.startswith(('<\\', '<??/')) and token.endswith(':'):
         return '['
-    if token == ':>' or token.startswith((':\\', ':??/')) and token.endswith('>'):
+    if token.startswith((':\\', ':??/')) and token.endswith('>'):
         return ']'
     return None
 
@@ -74,7 +79,9 @@ class CLikeStates(CodeStateMachine):
 
     @CodeStateMachine.read_inside_brackets_then("()", "_state_dec_to_imp")
     def _state_dec(self, token):
-        digraph = bracket_digraph_spelling(token) if token.startswith(('<', ':')) else None
+        digraph = None
+        if token in BRACKET_DIGRAPHS or '\n' in token:
+            digraph = bracket_digraph_spelling(token)
         if token in self.parameter_bracket_open or digraph == '[':
             self.bracket_stack.append(token)
         elif token in self.parameter_bracket_close or digraph == ']':

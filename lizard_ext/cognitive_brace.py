@@ -49,8 +49,12 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                     state.logical.pop(state.pdepth, None)
                     self._pop_expression_frames(peer_separator=True, same_brace=True)
             self._resolve_pending(token)
+        bracket = token
         if _is_word(token):
             self._arm_word(token)
+        elif self.track_ternary_arms and (token in self.reader.bracket_digraphs or '\n' in token):
+            # Keep the original spelling for the lambda scan.
+            bracket = self.reader.bracket_digraph_spelling(token) or token
         if state.pending_logical is not None:
             if self._resolve_pending_logical(token):
                 return
@@ -84,15 +88,12 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
                     state.pending += 1
                     return
             state.logical.pop(state.pdepth, None)
-        # Count digraph brackets while keeping their spelling for the lambda scan.
-        bracket = token
-        if self.track_ternary_arms and token.startswith(('<', ':')):
-            bracket = self.reader.bracket_digraph_spelling(token) or token
-        if bracket in ('(', '['):
+        if bracket in {'(', '['}:
             self._open_bracket()
-        elif bracket in (')', ']'):
+        elif bracket in {')', ']'}:
             self._close_bracket()
-            self._pop_expression_frames()
+            if frames:
+                self._pop_expression_frames()
         if state.lambda_scan is not None or token in self.lambda_triggers:
             if self._scan_lambda(token):
                 return
@@ -105,8 +106,8 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
             if top is not None and top.phase != BODY and \
                     self._in_head(top, bracket):
                 return
-        if token == ',':
-            self._pop_expression_frames(peer_separator=True, same_brace=self.track_ternary_arms)
+            if token == ',':
+                self._pop_expression_frames(peer_separator=True, same_brace=self.track_ternary_arms)
         action = self.actions.get(token)
         if action is not None and \
                 not getattr(token, 'is_member_name', False):
@@ -288,5 +289,5 @@ class _BraceCounter(_BraceActions, _BraceHeads, _Counter):  # pylint: disable=R0
         self._block_closed()
 
     def _semicolon(self):
-        if not self.state.pdepth or self.track_ternary_arms:
+        if self.state.frames and (not self.state.pdepth or self.track_ternary_arms):
             self._statement_end()

@@ -27,18 +27,17 @@ class _BraceHeads(object):
                     self._open_braced_body(top)
                 return True
             top.phase = BRACE_HEAD
-        if top.phase == PAREN_HEAD:
-            if token == ')' and state.pdepth == top.pdepth:
-                top.phase = BODY_PENDING
-                return True
-        elif top.phase in (BODY_PREFIX, BODY_ATTRIBUTE):
-            return self._body_prefix(top, token)
-        elif (token == '{' and state.pdepth == top.pdepth
+        if token == ')' and top.phase == PAREN_HEAD and state.pdepth == top.pdepth:
+            top.phase = BODY_PENDING
+        elif (token == '{' and top.phase == BRACE_HEAD and state.pdepth == top.pdepth
               and state.depth == top.depth):
             self._pop_ternaries()
             self._open_braced_body(top)
-            return True
-        return self._in_head_expression(top, token)
+        elif top.phase in (BODY_PREFIX, BODY_ATTRIBUTE):
+            return self._body_prefix(top, token)
+        else:
+            return self._in_head_expression(top, token)
+        return True
 
     def _in_head_expression(self, top, token):
         if not self.profile.ternary:
