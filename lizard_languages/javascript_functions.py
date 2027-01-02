@@ -91,7 +91,8 @@ class JavaScriptFunctionsMixin(
         if self._in_abstract_context:
             return
         self.started_function = True
-        self.context.push_new_function(self.function_name or '(anonymous)')
+        self.context.push_new_function(
+            self.function_name or self._quoted_method_name() or '(anonymous)')
 
     def _function(self, token):
         if token == '*':

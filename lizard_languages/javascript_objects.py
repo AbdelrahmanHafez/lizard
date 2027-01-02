@@ -33,6 +33,8 @@ class JavaScriptObjectsMixin(JavaScriptObjectEntryMixin, JavaScriptClassMembersM
 
     def _handle_object_member(self, token):
         """Called for tokens in an object literal or class body (as_object)."""
+        if token[0] in ('"', "'"):
+            self._read_quoted_member(token)
         if (self._async_seen or self._static_seen) and token in (
                 ':', ',', '}', ';'):
             # `{async: v}`, `{static, x}`: the word is a property name,

@@ -28,10 +28,24 @@ _CLASS_MEMBER_STARTS = frozenset((
 class JavaScriptClassMembersMixin:
     _class_async_modifier = False
     _class_generator_modifier = False
+    _quoted_member = None
 
     def _typed_class_member(self):
         return (self.as_class and not self._in_prop_value
                 and self.context.class_field_annotations)
+
+    def _read_quoted_member(self, token):
+        """Keep a string that can name a member.  JSX text read as code mostly
+        cannot: `<b>"Total" (net)</b>`, or in a class
+        `<b>Sum, "Total" (net)</b>`."""
+        starts_member = (self.last_token != ',' if self.as_class
+                         else self.last_token in _MEMBER_STARTS)
+        self._quoted_member = (
+            token if self.holds_members and starts_member else None)
+
+    def _quoted_method_name(self):
+        """The string right before the parameters, `'Program:exit'() {}`."""
+        return self._quoted_member if self.last_token == self._quoted_member else None
 
     def optional_member_context(self):
         state = active_js_state(self)
