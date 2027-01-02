@@ -1,5 +1,7 @@
 import unittest
 
+from lizard import FileAnalyzer, get_extensions
+
 from .testJavaScript import get_js_function_list
 
 
@@ -408,3 +410,87 @@ class Test_JavaScript_member_modifier_after_a_field(unittest.TestCase):
         )
         self.assertEqual(['handler'],
                          [f.name for f in get_js_function_list(code)])
+
+
+class Test_JavaScript_quoted_method_names(unittest.TestCase):
+    """A string that names a method keeps its quotes, as in `get 'name'() {}`."""
+
+    def functions(self, suffix, code):
+        analyzer = FileAnalyzer(get_extensions(['cognitive']))
+        return analyzer.analyze_source_code('a.' + suffix, code).function_list
+
+    def check(self, code, expected, suffixes=('js', 'jsx', 'ts', 'tsx')):
+        for suffix in suffixes:
+            with self.subTest(suffix=suffix):
+                self.assertEqual(expected, [
+                    (f.name, f.start_line, f.end_line, f.cyclomatic_complexity, f.parameters)
+                    for f in self.functions(suffix, code)])
+
+    def test_methods_of_an_object(self):
+        self.check(
+            "function create(context) {\n"
+            "  return {\n"
+            "    before() { return 1; },\n"
+            "    'Program:exit'() {\n"
+            "      context.nodes.forEach((node) => {\n"
+            "        if (node.ready) { report('done'); }\n"
+            "      });\n"
+            "    },\n"
+            "    \"*\"(node) { return node || context; },\n"
+            "    async 'user.name'(now, old) { return now; },\n"
+            "    after(node) { return node; },\n"
+            "  };\n"
+            "}\n"
+            "function next() { return 1; }\n",
+            [('before', 3, 3, 1, []), ('(anonymous)', 5, 7, 2, ['node']),
+             ("'Program:exit'", 4, 8, 1, []), ('"*"', 9, 9, 2, ['node']),
+             ("'user.name'", 10, 10, 1, ['now', 'old']), ('after', 11, 11, 1, ['node']),
+             ('create', 1, 13, 1, ['context']),
+             ('next', 14, 14, 1, [])])
+
+    def test_methods_of_a_class(self):
+        self.check(
+            "class Store {\n"
+            "  total = 1\n"
+            "  'read'(key) { return key && this.total; }\n"
+            "  static async *\"load-all\"(rows) { yield rows; }\n"
+            "  after() { return 1; }\n"
+            "}\n",
+            [("'read'", 3, 3, 2, ['key']), ('"load-all"', 4, 4, 1, ['rows']),
+             ('after', 5, 5, 1, [])])
+
+    def test_typescript_method_after_an_overload(self):
+        self.check(
+            "class Store {\n"
+            "  'read'(key: string): string;\n"
+            "  'read'(key: unknown): string { return `${key}`; }\n"
+            "}\n",
+            [("'read'", 3, 3, 1, ['key'])], ('ts', 'tsx'))
+
+    def test_string_before_another_function_is_not_its_name(self):
+        for code in (
+                "class A {\n  mode = 'dark'\n  declare(key) { return key; }\n}\n",
+                "class A {\n  mode = 'dark'\n  declare<T>(key: T) { return key; }\n}\n",
+                "try {} finally {\n  mode = 'dark'\n  async (key) => key\n}\n",
+                "class A {\n  pick =\n    this.mode === 'dark' ? (key) => key : null;\n}\n"):
+            for suffix in ('ts', 'tsx'):
+                with self.subTest(code=code, suffix=suffix):
+                    functions = self.functions(suffix, code)
+                    self.assertEqual([['key']], [f.parameters for f in functions])
+                    self.assertNotEqual("'dark'", functions[0].name)
+
+    def test_jsx_text_in_a_js_file_is_not_a_method_name(self):
+        for code in (
+                "function row() { try {} catch { return <li>'Total' (net) {sum}</li>; } }\n",
+                "const { label = <b>'Total' (net) {sum}</b>, size } = props;\n",
+                "const row = <Row icon={ok && <b>'Total' (net) {sum}</b>} />;\n",
+                "class Row { label = <b>Sum, 'Total' (net) {sum}</b>; }\n"):
+            with self.subTest(code=code):
+                names = [f.name for f in self.functions('js', code)]
+                self.assertNotIn("'Total'", names)
+
+    def test_call_of_a_function_with_the_same_name_is_not_recursion(self):
+        functions = self.functions(
+            'js', "const buttons = { 'save'(form) { return save(form); } };\n")
+        self.assertEqual([("'save'", 0)],
+                         [(f.name, f.cognitive_complexity) for f in functions])
